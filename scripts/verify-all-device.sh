@@ -330,6 +330,19 @@ else
     xfail "omx-vp9-decode-hw (fixture /data/local/tmp/vp9-320x240-3f.ivf not pushed)"
 fi
 
+# A long-lived consumer (the VA-API driver, a player) must be able to create
+# and free vendor decoder handles repeatedly.  This guards the libhybris TLS
+# fix that makes OMX_FreeHandle() safe; without it the process aborts inside
+# unregister_tls_module().
+if timeout 60 chroot "$CH" /usr/bin/env -i HOME=/root PATH=/usr/bin:/bin \
+        /opt/pvr-bridge/encoders/bin/omx-lifecycle-env -n 3 \
+        >"$TMPD/omx-lifecycle.log" 2>&1 \
+        && grep -q "omx-lifecycle: OK (3 cycles)" "$TMPD/omx-lifecycle.log"; then
+    pass "video-omx-lifecycle"
+else
+    fail "video-omx-lifecycle"
+fi
+
 echo "=== desktop session ==="
 
 if ps -A -o NAME | grep -qx xfce4-session; then

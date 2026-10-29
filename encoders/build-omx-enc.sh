@@ -50,6 +50,7 @@ adb_cmd push "$HEADERS/." /data/local/tmp/omx-headers/
 adb_cmd push "$BUILD/libgbm-shim.so" /data/local/tmp/libgbm-shim.so
 adb_cmd push "$HERE/src/omx-enc.c" /data/local/tmp/omx-enc.c
 adb_cmd push "$HERE/src/omx-dec.c" /data/local/tmp/omx-dec.c
+adb_cmd push "$HERE/src/omx-lifecycle.c" /data/local/tmp/omx-lifecycle.c
 adb_cmd push "$HERE/phone/build-omx-enc.sh" /data/local/tmp/build-omx-enc.sh
 
 echo "== building inside the chroot =="
@@ -59,6 +60,7 @@ echo "== installing wrappers =="
 adb_cmd shell "su -c 'mkdir -p $CHROOT/opt/pvr-bridge/encoders/bin'"
 adb_cmd push "$HERE/omx-enc-env" "$CHROOT/opt/pvr-bridge/encoders/bin/omx-enc-env"
 adb_cmd push "$HERE/omx-dec-env" "$CHROOT/opt/pvr-bridge/encoders/bin/omx-dec-env"
-adb_cmd shell "su -c 'chmod 755 $CHROOT/opt/pvr-bridge/encoders/bin/omx-enc-env $CHROOT/opt/pvr-bridge/encoders/bin/omx-dec-env'"
+adb_cmd push "$HERE/omx-lifecycle-env" "$CHROOT/opt/pvr-bridge/encoders/bin/omx-lifecycle-env"
+adb_cmd shell "su -c 'chmod 755 $CHROOT/opt/pvr-bridge/encoders/bin/omx-enc-env $CHROOT/opt/pvr-bridge/encoders/bin/omx-dec-env $CHROOT/opt/pvr-bridge/encoders/bin/omx-lifecycle-env'"
 
-echo "done: /opt/pvr-bridge/encoders/bin/{omx-enc,omx-dec} (inside Kali)"
+echo "done: /opt/pvr-bridge/encoders/bin/{omx-enc,omx-dec,omx-lifecycle} (inside Kali)"

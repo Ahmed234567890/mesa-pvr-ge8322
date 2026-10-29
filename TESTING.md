@@ -61,15 +61,15 @@ Zink screen (with `SYSVK_ENABLE_RB2=1`; it must still start and still report
 GL 2.1, with the first-draw crash recorded as XFAIL), the
 vendor Vulkan ICD (`vulkaninfo`, compute submit, presentation), the vendor
 OpenCL driver and its forwarding shim, hardware H.264/HEVC/MPEG-4/H.263
-encoding, hardware decoding of all five supported codecs plus I420 output, and
-the XFCE session.
+encoding, hardware decoding of all five supported codecs plus I420 output, repeated
+vendor OMX handle creation/free (the libhybris TLS fix), and the XFCE session.
 
 Each decode check encodes three flat 320x240 frames on the device, decodes them
 through `omx-dec`, and requires exactly `3 * 115200` bytes of NV12 (or I420).
 VP9 is fed the committed IVF fixture in `encoders/testdata/` because the device
 has no VP9 encoder.
 
-With `FULL=1` the current matrix is **30/30 PASS, 0 FAIL, 1 XFAIL**.
+With `FULL=1` the current matrix is **31/31 PASS, 0 FAIL, 1 XFAIL**.
 Checks that are tracked as known limitations report `XFAIL` and do not fail the
 run. Logs are written under `/tmp/opencode/`, never into the repository.
 
