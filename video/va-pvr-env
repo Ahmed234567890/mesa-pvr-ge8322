@@ -1,0 +1,26 @@
+#!/bin/sh
+# Run a program against the VA-API driver in this directory.
+#
+# The driver talks to the vendor OpenMAX decoders through libhybris, so the
+# Android environment has to be in place (see ../../encoders/omx-dec-env).
+#
+# Usage:
+#   va-pvr-env ffmpeg -vaapi_device :1 -hwaccel vaapi -i in.h264 -f null -
+#
+# The chroot must already have the Android bind mounts from
+# encoders/phone/mount-kali-gpu.sh.
+
+PVR_BRIDGE="${PVR_BRIDGE:-/opt/pvr-bridge}"
+
+export ANDROID_ROOT=/system
+export ANDROID_DATA=/data
+export HYBRIS_LINKER_DIR="$PVR_BRIDGE/libhybris/linker"
+export HYBRIS_ANDROID_SDK_VERSION="${HYBRIS_ANDROID_SDK_VERSION:-34}"
+export HYBRIS_LD_LIBRARY_PATH="$PVR_BRIDGE/encoders/lib:/system/lib:/vendor/lib:/vendor/lib/hw:/odm/lib:/apex/com.android.runtime/lib:/apex/com.android.media/lib:/apex/com.android.media.swcodec/lib:/apex/com.android.vndk.v30/lib:/apex/com.android.vndk.v30@1/lib:/apex/com.android.vndk.v32/lib:/apex/com.android.vndk.v32@1/lib"
+export LD_LIBRARY_PATH="$PVR_BRIDGE/opengl/lib:$PVR_BRIDGE/lib:/usr/lib/arm-linux-gnueabihf"
+
+export LIBVA_DRIVER_NAME="${LIBVA_DRIVER_NAME:-pvr}"
+export LIBVA_DRIVERS_PATH="${LIBVA_DRIVERS_PATH:-$PVR_BRIDGE/video/lib/dri}"
+export DISPLAY="${DISPLAY:-:1}"
+
+exec "$@"

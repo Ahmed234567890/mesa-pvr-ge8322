@@ -12,6 +12,8 @@
 # Target location on the phone: /opt/pvr-bridge inside the Kali chroot.
 set -euo pipefail
 
+HERE=$(cd "$(dirname "$0")" && pwd)
+
 : "${BUILD:?set BUILD to the bridge build tree}"
 STAGE=${STAGE:-"$BUILD/stage"}
 PREFIX=${PREFIX:-/opt/pvr-bridge}
@@ -188,6 +190,17 @@ install -m 755 "$BUILD/pvr-mount-private" "$STAGE/bin/pvr-mount-private"
 chmod 755 "$STAGE/bin/pvr-run"
 chmod 644 "$STAGE/bin/pvr-env"
 
+# --- VA-API sources --------------------------------------------------------
+# The VA-API driver is compiled on the phone, inside the chroot, because it
+# needs that chroot's libva headers.  Ship the sources and the environment
+# wrapper so the bundle can rebuild itself without a host checkout.
+install -d "$STAGE/share/video/src" "$STAGE/share/video/bin"
+install -m 644 "$HERE/../../video/src/"*.c "$HERE/../../video/src/"*.h \
+    "$STAGE/share/video/src/"
+install -m 755 "$HERE/../../video/build-vaapi.sh" "$STAGE/share/video/build-vaapi.sh"
+install -m 644 "$HERE/../../video/README.md" "$STAGE/share/video/README.md"
+install -m 755 "$HERE/../../video/va-pvr-env" "$STAGE/share/video/bin/va-pvr-env"
+
 # --- documentation ---------------------------------------------------------
 cat > "$STAGE/README.md" <<'EOF'
 # PowerVR GE8322 Vulkan bridge
@@ -212,6 +225,9 @@ Samsung Galaxy A03 Core (SM-A032F, SC9863A, PowerVR GE8322).
 | `bin/pvr-run` | run one command with the environment |
 | `bin/pvr-smoke` | display-independent device + clear/readback test |
 | `bin/pvr-mount-private` | static `MS_PRIVATE\|MS_REC` helper for chroot bind mounts |
+| `share/video/src/` | VA-API driver sources (`pvr_drv_video.so`) |
+| `share/video/build-vaapi.sh` | rebuild the VA-API driver inside the chroot |
+| `share/video/bin/va-pvr-env` | run a VA-API client against the driver |
 
 ## Runtime prerequisites
 
