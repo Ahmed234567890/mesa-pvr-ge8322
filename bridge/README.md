@@ -128,12 +128,21 @@ This produces `libhybris-common`, `libhardware`, `libandroid-properties`, the
 Vulkan wrapper, and the linker plugins (`q.so`, `o.so`, `n.so`, `mm.so`,
 `jb.so`).
 
-The patch adds a hook for bionic's `__ctype_get_mb_cur_max()`. Bionic reads
-`libc_globals` from its own TLS area, which libhybris does not initialize when
-it loads `libc.so` into a glibc process. The first locale lookup therefore
-dereferences `NULL + 0x410`. The hook returns the C locale's `MB_CUR_MAX`
-value (`1`), which is the only locale the Android side uses here. It avoids
-needing a patched arm32 bionic `libc.so`.
+`0001-bionic-ctype-tls-hook.patch` adds a hook for bionic's
+`__ctype_get_mb_cur_max()`. Bionic reads `libc_globals` from its own TLS area,
+which libhybris does not initialize when it loads `libc.so` into a glibc
+process. The first locale lookup therefore dereferences `NULL + 0x410`. The
+hook returns the C locale's `MB_CUR_MAX` value (`1`), which is the only locale
+the Android side uses here. It avoids needing a patched arm32 bionic `libc.so`.
+
+`0002-tolerate-static-tls-on-unload.patch` makes `dlclose()` of a vendor
+library safe. libhybris never calls `linker_finalize_static_tls()`, so every
+module loaded at runtime is registered in the static TLS block, and
+`unregister_tls_module()` hit `CHECK(mod.static_offset == SIZE_MAX)` and
+aborted the process. `OMX_FreeHandle()` unloads the codec, so this made every
+hardware decoder a one-shot resource. The patch drops the bookkeeping for
+those modules (the TLS block stays reserved until exit) and frees the slot for
+reuse. `encoders/bin/omx-lifecycle` is the regression probe.
 
 ### 2. WSI layer
 

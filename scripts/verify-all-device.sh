@@ -330,6 +330,77 @@ else
     xfail "omx-vp9-decode-hw (fixture /data/local/tmp/vp9-320x240-3f.ivf not pushed)"
 fi
 
+# A long-lived consumer (the VA-API driver, a player) must be able to create
+# and free vendor decoder handles repeatedly.  This guards the libhybris TLS
+# fix that makes OMX_FreeHandle() safe; without it the process aborts inside
+# unregister_tls_module().
+if timeout 60 chroot "$CH" /usr/bin/env -i HOME=/root PATH=/usr/bin:/bin \
+        /opt/pvr-bridge/encoders/bin/omx-lifecycle-env -n 3 \
+        >"$TMPD/omx-lifecycle.log" 2>&1 \
+        && grep -q "omx-lifecycle: OK (3 cycles)" "$TMPD/omx-lifecycle.log"; then
+    pass "video-omx-lifecycle"
+else
+    fail "video-omx-lifecycle"
+fi
+
+echo "=== VA-API decode (vendor OMX decoder through libva) ==="
+
+# The driver has to open through libva and offer H.264 VLD before any of the
+# decode checks below can mean anything.
+if timeout 60 chroot "$CH" /usr/bin/env -i HOME=/root PATH=/usr/bin:/bin \
+        DISPLAY=:1 /opt/pvr-bridge/video/bin/va-pvr-env \
+        /opt/pvr-bridge/video/bin/va-probe >"$TMPD/va-probe.log" 2>&1 \
+        && grep -q "va-probe: PASS" "$TMPD/va-probe.log"; then
+    pass "vaapi-driver-probe"
+else
+    fail "vaapi-driver-probe"
+fi
+
+# B-frames make the decoder reorder, and a geometry other than the component's
+# 320x240 placeholder makes it resize the output port, so this covers the two
+# things that used to lose or duplicate pictures.  The result is compared byte
+# for byte against a software decode: only that catches a picture handed to the
+# wrong surface.
+vaapi_case() {
+    label=$1
+    w=$2
+    h=$3
+    n=$4
+    bf=$5
+    src="/tmp/va-$label.h264"
+    rm -f "$CH/tmp/va-$label-sw.nv12" "$CH/tmp/va-$label-hw.nv12"
+
+    if ! timeout 180 chroot "$CH" /usr/bin/env -i HOME=/root PATH=/usr/bin:/bin \
+            /bin/sh -c "ffmpeg -nostdin -v error -f lavfi \
+                -i testsrc2=size=${w}x${h}:rate=30 -frames:v $n \
+                -c:v libx264 -bf $bf -g $n -pix_fmt yuv420p -y $src &&
+                ffmpeg -nostdin -v error -i $src -f rawvideo -pix_fmt nv12 \
+                -y /tmp/va-$label-sw.nv12" \
+            >"$TMPD/va-$label-enc.log" 2>&1; then
+        fail "vaapi-$label-decode (could not build the fixture)"
+        return
+    fi
+
+    timeout 180 chroot "$CH" /usr/bin/env -i HOME=/root PATH=/usr/bin:/bin \
+        DISPLAY=:1 /opt/pvr-bridge/video/bin/va-pvr-env \
+        ffmpeg -nostdin -hide_banner -v error -vaapi_device :1 -hwaccel vaapi \
+        -hwaccel_output_format vaapi -i "$src" \
+        -vf hwdownload,format=nv12 -f rawvideo -pix_fmt nv12 \
+        -y "/tmp/va-$label-hw.nv12" \
+        >"$TMPD/va-$label.log" 2>&1
+
+    if cmp -s "$CH/tmp/va-$label-hw.nv12" "$CH/tmp/va-$label-sw.nv12"; then
+        pass "vaapi-$label-decode (bit-exact)"
+    else
+        fail "vaapi-$label-decode"
+    fi
+}
+
+vaapi_case h264-bframes-640x480 640 480 12 3
+if [ "$FULL" = 1 ]; then
+    vaapi_case h264-bframes-1080p 1920 1080 12 3
+fi
+
 echo "=== desktop session ==="
 
 if ps -A -o NAME | grep -qx xfce4-session; then
@@ -355,7 +426,7 @@ if [ "$FULL" = 1 ]; then
     fi
 fi
 
-rm -f "$CH/tmp/va-in.nv12" "$CH/tmp/vd-"*
+rm -f "$CH/tmp/va-in.nv12" "$CH/tmp/vd-"* "$CH/tmp/va-"*
 
 echo
 echo "summary: pass=$PASS_N fail=$FAIL_N xfail=$XFAIL_N"

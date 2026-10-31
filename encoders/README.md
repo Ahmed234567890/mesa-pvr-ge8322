@@ -148,11 +148,17 @@ path, so state transitions and buffer callbacks become synchronous.
 
 ### Teardown
 
-`omx-enc` deliberately does **not** call `OMX_FreeHandle()`/`OMX_Deinit()`.
-Unloading the vendor codec aborts inside libhybris's
-`unregister_tls_module()` (`CHECK(mod.static_offset == SIZE_MAX)`). The process
-is about to exit, so the kernel reclaims the mappings. This is fine for a
-one-shot CLI; a long-lived server would need a linker-side fix.
+Unloading a vendor codec used to abort inside libhybris's
+`unregister_tls_module()` (`CHECK(mod.static_offset == SIZE_MAX)`): libhybris
+never finalises the static TLS layout, so every module loaded at runtime is
+registered in the static block and cannot return its segment. The build here
+carries `bridge/cross/libhybris/0002-tolerate-static-tls-on-unload.patch`,
+which drops the bookkeeping for those modules instead of aborting, so
+`OMX_FreeHandle()` is safe and handles can be created and freed repeatedly in
+one process. `omx-lifecycle` locks that behaviour in.
+
+`omx-enc` and `omx-dec` still skip `OMX_FreeHandle()`/`OMX_Deinit()` because
+they are one-shot tools and the kernel reclaims the mappings at exit.
 
 ## Build and install
 
@@ -372,9 +378,11 @@ why a generic Annex B splitter submits nothing for it.
 ### Teardown
 
 Like the encoder, `omx-dec` does not call `OMX_FreeHandle()`/`OMX_Deinit()`:
-unloading the vendor codec aborts inside libhybris's
-`unregister_tls_module()`. The process exits and the kernel reclaims the
-mappings.
+it is a one-shot tool and the process exits immediately. The libhybris TLS fix
+described under the encoder's teardown makes the calls safe for consumers that
+stay alive, which is what a long-lived video decoder needs. `omx-lifecycle`
+exercises that path: it creates and frees a decoder handle three times in one
+process and exits 0.
 
 ## Decoder verified results
 

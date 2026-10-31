@@ -30,6 +30,9 @@ readiness or Vulkan conformance.
 | OpenCL through the generated `libOpenCL.so.1` shim | n/a | Pass: an ordinary client that links `-lOpenCL` runs a kernel on the GE8322 |
 | Vulkan presentation through `desktop/bin/gpu-env` | n/a | Pass: `vkcube` selects GE8322 and exits 0 with no `LD_PRELOAD` |
 | Three consecutive `vkcube` runs through `gpu-env` | n/a | Pass: 3/3 exit 0, no teardown regression |
+| VA-API driver probe (`va-probe`) | n/a | Pass: driver opens through libva, reports H264Main/H264High/H264ConstrainedBaseline/VP9Profile0 VLD |
+| VA-API H.264 decode, 640x480, bf=3 | n/a | Pass: 3/3 runs bit-exact against FFmpeg's software decode |
+| VA-API H.264 decode, 1080p, bf=3 | n/a | Pass: 3/3 runs bit-exact (`FULL=1`) |
 
 `vulkaninfo --summary` reported API `1.2.363`, device `PowerVR Rogue GE8322`,
 and conformance version `1.4.3.3`. The latter is a driver-reported property,
@@ -61,17 +64,27 @@ Zink screen (with `SYSVK_ENABLE_RB2=1`; it must still start and still report
 GL 2.1, with the first-draw crash recorded as XFAIL), the
 vendor Vulkan ICD (`vulkaninfo`, compute submit, presentation), the vendor
 OpenCL driver and its forwarding shim, hardware H.264/HEVC/MPEG-4/H.263
-encoding, hardware decoding of all five supported codecs plus I420 output, and
-the XFCE session.
+encoding, hardware decoding of all five supported codecs plus I420 output, repeated
+vendor OMX handle creation/free (the libhybris TLS fix), the VA-API driver probe
+and a B-frame H.264 decode compared bit-exactly with software, and the XFCE
+session.
 
 Each decode check encodes three flat 320x240 frames on the device, decodes them
 through `omx-dec`, and requires exactly `3 * 115200` bytes of NV12 (or I420).
 VP9 is fed the committed IVF fixture in `encoders/testdata/` because the device
 has no VP9 encoder.
 
-With `FULL=1` the current matrix is **30/30 PASS, 0 FAIL, 1 XFAIL**.
-Checks that are tracked as known limitations report `XFAIL` and do not fail the
-run. Logs are written under `/tmp/opencode/`, never into the repository.
+The VA-API check is different: it encodes 12 frames at 640x480 with three
+B-frames, decodes the same stream twice — once in software and once through
+`ffmpeg -hwaccel vaapi` on the `pvr` driver — and requires the two NV12 outputs
+to be byte-identical. Only that catches a picture delivered to the wrong
+surface, which is what the startup port reconfiguration used to cause.
+
+With `FULL=1` the current matrix is **34/34 PASS, 0 FAIL, 1 XFAIL** (the default
+run is **32/32 PASS, 0 FAIL, 1 XFAIL**; `FULL=1` adds the 1080p VA-API decode and
+the one-shot `glmark2`). Checks that are tracked as known limitations report
+`XFAIL` and do not fail the run. Logs are written under `/tmp/opencode/`, never
+into the repository.
 
 
 ## Evidence and reproduction
@@ -213,6 +226,11 @@ is `/tmp/opencode/phone-vendor-vkmark-full.log` and is not part of the repo.
   HEVC, H.263 and VP9 are bit-exact against FFmpeg's software decoder; MPEG-4
   luma is bit-exact and chroma differs by ±1 from rounding.
   See [encoders/README.md](encoders/README.md).
+- The same SPRD H.264 decoder through a VA-API driver (`video/`), so unmodified
+  VA-API clients such as FFmpeg decode on the GPU. 320x240, 640x480 (bf 0–3),
+  1080p and a 60-frame multi-GOP stream are bit-exact against FFmpeg's software
+  decoder, and a mid-stream resolution change is handled. HEVC and VP9 are not
+  verified end to end.
 - Mesa ICD enumeration, device creation, and dummy HWRT initialization only.
 
 ### Known failures and blockers
@@ -395,6 +413,51 @@ hardware decoder stops consuming input when its output buffers are full.
 
 See [encoders/README.md](encoders/README.md) for the stack, patches, per-codec
 framing, build and usage.
+
+### VA-API on the vendor decoder (Phase 3)
+
+`omx-dec` is a one-shot command-line tool. Ordinary applications do not speak
+OpenMAX; they speak VA-API. `video/` adds `pvr_drv_video.so`, a VA-API driver
+that translates H.264 VLD buffers into the same vendor component, so FFmpeg,
+mpv, GStreamer's `vah264dec` and Chromium decode on the GE8322 without any
+per-application change. Nothing is installed into the Kali package database:
+the driver lives under `/opt/pvr-bridge/video` and `va-pvr-env` selects it with
+`LIBVA_DRIVER_NAME=pvr` and `LIBVA_DRIVERS_PATH`.
+
+| Fixture | Runs | Result |
+| --- | --- | --- |
+| 320x240, bf=2 | 3 | bit-exact vs. software |
+| 640x480, bf=0/1/2/3 | 3 each | bit-exact vs. software |
+| 1920x1080, bf=3 | 3 | bit-exact vs. software |
+| 60 frames, 3 GOPs, bf=3 | 3 | bit-exact vs. software |
+| 320x240 → 640x480 mid-stream resize | 3 | bit-exact vs. software |
+
+Three defects had to be fixed to make this reproducible rather than
+intermittent:
+
+- **Startup port reconfiguration raced the first picture.** The component opens
+  with a 320x240 placeholder and raises `PortSettingsChanged` after parsing the
+  sequence header. The first access unit was therefore submitted into a port
+  that was about to be torn down, discarded, replayed, and its in-flight picture
+  was emitted again after the rebuild — one duplicated frame and a stream off by
+  one. `pvd_submit()` now hands the component the parameter sets alone on the
+  first call and waits for the port to be rebuilt before the first picture
+  arrives. The first announcement always performs the full `Idle → Loaded`
+  cycle, even when the geometry already matches; ignoring it leaves the
+  component stalled.
+- **The pump held the decode lock while it waited.** `pvd_dequeue(..., 100 ms)`
+  ran inside the lock, so a flush from `vaSyncSurface` or the teardown could
+  starve for seconds, which is how the end of a B-frame stream turned into a
+  hang. The pump now waits on the wrapper's condition variable and takes the
+  decode lock only for the dequeue.
+- **Two flushes could race.** A sync that gave up and the teardown could each
+  queue an end-of-stream marker, and the second one carried a buffer the
+  component already owned. Only one marker is ever in flight.
+
+HEVC and VP9 are not yet verified end to end (see
+[video/README.md](video/README.md)). VA-API cannot express MPEG-4 or H.263
+decode — FFmpeg has no hwaccel for them — so those stay reachable only through
+`omx-dec`.
 
 ## XFCE and Minecraft on Termux:X11
 

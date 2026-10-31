@@ -1,0 +1,23 @@
+diff --git a/hybris/common/q/linker_tls.cpp b/hybris/common/q/linker_tls.cpp
+index 2c36fb7..6bda361 100644
+--- a/hybris/common/q/linker_tls.cpp
++++ b/hybris/common/q/linker_tls.cpp
+@@ -92,7 +92,17 @@ static void unregister_tls_module(soinfo* si) {
+ 
+   soinfo_tls* si_tls = si->get_tls();
+   TlsModule& mod = g_tls_modules[__tls_module_id_to_idx(si_tls->module_id)];
+-  CHECK(mod.static_offset == SIZE_MAX);
++  if (mod.static_offset != SIZE_MAX) {
++    /* libhybris never calls linker_finalize_static_tls(), so modules loaded
++     * at runtime are still registered in the static TLS block and their
++     * segment cannot be returned to the layout.  Drop the bookkeeping anyway:
++     * the block stays reserved until process exit, and the module slot
++     * becomes reusable.  Without this, dlclose() of any vendor library (for
++     * example OMX_FreeHandle() unloading a codec) aborts the process. */
++    mod = {};
++    si_tls->module_id = kTlsUninitializedModuleId;
++    return;
++  }
+   CHECK(mod.soinfo_ptr == si);
+   mod = {};
+   si_tls->module_id = kTlsUninitializedModuleId;
