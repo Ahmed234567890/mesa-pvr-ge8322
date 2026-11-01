@@ -1674,7 +1674,9 @@ int pvd_dequeue(Pvd *d, PvdFrame *out, int timeout_ms)
     if (port_changed) {
         int rc, rebuilt = 0;
 
-        dbg("port change: checking the geometry");
+        dbg("port change: checking the geometry (was %ux%u/%u, ready=%d)",
+            (unsigned)d->vis_w, (unsigned)d->vis_h, (unsigned)d->out_size,
+            d->port_ready);
 
         /* The whole check-and-rebuild runs under state_lock, so no access unit
          * can slip in between deciding that the buffers are too small and
@@ -1709,7 +1711,8 @@ int pvd_dequeue(Pvd *d, PvdFrame *out, int timeout_ms)
             return -1;
         }
 
-        dbg("port change handled (rebuilt=%d)", rebuilt);
+        dbg("port change handled (rebuilt=%d, now %ux%u/%u)", rebuilt,
+            (unsigned)d->vis_w, (unsigned)d->vis_h, (unsigned)d->out_size);
         if (rebuilt) {
             /* The buffer popped above belonged to the old port and the
              * teardown has freed it, so neither its pixels nor its header can

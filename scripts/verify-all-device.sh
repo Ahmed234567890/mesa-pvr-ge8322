@@ -350,8 +350,9 @@ echo "=== VA-API decode (vendor OMX decoder through libva) ==="
 if timeout 60 chroot "$CH" /usr/bin/env -i HOME=/root PATH=/usr/bin:/bin \
         DISPLAY=:1 /opt/pvr-bridge/video/bin/va-pvr-env \
         /opt/pvr-bridge/video/bin/va-probe >"$TMPD/va-probe.log" 2>&1 \
-        && grep -q "va-probe: PASS" "$TMPD/va-probe.log"; then
-    pass "vaapi-driver-probe"
+        && grep -q "va-probe: PASS" "$TMPD/va-probe.log" \
+        && grep -q "HEVCMain" "$TMPD/va-probe.log"; then
+    pass "vaapi-driver-probe (H.264 and HEVC VLD)"
 else
     fail "vaapi-driver-probe"
 fi
@@ -363,17 +364,28 @@ fi
 # wrong surface.
 vaapi_case() {
     label=$1
-    w=$2
-    h=$3
-    n=$4
-    bf=$5
-    src="/tmp/va-$label.h264"
+    codec=$2
+    w=$3
+    h=$4
+    n=$5
+    bf=$6
+    case "$codec" in
+    h265)
+        ext=h265
+        enc="-c:v libx265 -x265-params log-level=error:bframes=$bf -pix_fmt yuv420p"
+        ;;
+    *)
+        ext=h264
+        enc="-c:v libx264 -bf $bf -g $n -pix_fmt yuv420p"
+        ;;
+    esac
+    src="/tmp/va-$label.$ext"
     rm -f "$CH/tmp/va-$label-sw.nv12" "$CH/tmp/va-$label-hw.nv12"
 
     if ! timeout 180 chroot "$CH" /usr/bin/env -i HOME=/root PATH=/usr/bin:/bin \
             /bin/sh -c "ffmpeg -nostdin -v error -f lavfi \
                 -i testsrc2=size=${w}x${h}:rate=30 -frames:v $n \
-                -c:v libx264 -bf $bf -g $n -pix_fmt yuv420p -y $src &&
+                $enc -y $src &&
                 ffmpeg -nostdin -v error -i $src -f rawvideo -pix_fmt nv12 \
                 -y /tmp/va-$label-sw.nv12" \
             >"$TMPD/va-$label-enc.log" 2>&1; then
@@ -396,9 +408,16 @@ vaapi_case() {
     fi
 }
 
-vaapi_case h264-bframes-640x480 640 480 12 3
+vaapi_case h264-bframes-640x480 h264 640 480 12 3
+# A stream with no reordering is the case that catches a wrong
+# sps_max_num_reorder_pics: declaring more than the stream uses makes the
+# decoder hold pictures, the client times out waiting for one, and the flush
+# that follows replays the last GOP.
+vaapi_case h265-no-bframes-640x480 h265 640 480 12 0
+vaapi_case h265-bframes-640x480 h265 640 480 12 3
 if [ "$FULL" = 1 ]; then
-    vaapi_case h264-bframes-1080p 1920 1080 12 3
+    vaapi_case h264-bframes-1080p h264 1920 1080 12 3
+    vaapi_case h265-bframes-1080p h265 1920 1080 12 3
 fi
 
 echo "=== desktop session ==="
