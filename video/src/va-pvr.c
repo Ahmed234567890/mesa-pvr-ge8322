@@ -11,14 +11,13 @@
  * exposes the surface memory directly, so a download costs one memcpy at
  * most.
  *
- * H.264 needs one extra step: VA-API hands the driver the slice NAL units but
- * not the SPS/PPS, because hardware decoders are programmed from the
- * parameter buffers instead of parsing a bitstream.  The OMX decoder does
- * parse a bitstream, so this driver rebuilds an SPS and a PPS from
- * VAPictureParameterBufferH264/VASliceParameterBufferH264 and prepends them
- * to every access unit.  Every field those structures expose is used
- * verbatim, which makes the rebuilt headers semantically identical to the
- * originals for everything the decoder needs.
+ * H.264 and HEVC need one extra step: VA-API hands the driver the slice NAL
+ * units but not the parameter sets, because hardware decoders are programmed
+ * from the parameter buffers instead of parsing a bitstream.  The OMX decoder
+ * does parse a bitstream, so this driver rebuilds the headers from the
+ * parameter buffers and prepends them to every access unit.  Every field
+ * those structures expose is used verbatim, which makes the rebuilt headers
+ * semantically identical to the originals for everything the decoder needs.
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -213,6 +212,15 @@ struct PvrContext {
     VAPictureParameterBufferH264 pic;
     VASliceParameterBufferH264 last_slice;
     int have_slice;
+    VAPictureParameterBufferHEVC hevc_pic;
+    int have_hevc_pic;
+    int hevc_pps_ids[16];
+    int n_hevc_pps;
+    /* sps_max_num_reorder_pics to declare: 0 until the stream shows that it
+     * reorders, then HEVC_REORDER_B.  See hevc_note_poc(). */
+    int hevc_reorder;
+    int have_hevc_poc;
+    uint32_t hevc_prev_poc;
 
     /* distinct PPS ids used by this picture, with a representative slice */
     struct {
@@ -255,6 +263,7 @@ struct PvrDriver {
     int err;
     int warned_no_ts;
     int warned_poc1;
+    int warned_hevc_rps;
 };
 
 static PvrDriver *drv_of(VADriverContextP ctx)
@@ -367,13 +376,13 @@ static int au_add_raw(PvrContext *c, const void *data, size_t len)
  * header has to be added here; without it the decoder reads profile_idc as the
  * NAL header and silently discards the whole access unit.
  */
-static int au_add_rbsp(PvrContext *c, uint8_t nal_header, const uint8_t *rbsp,
-                       size_t len)
+static int au_add_nal(PvrContext *c, const uint8_t *hdr, size_t hdr_len,
+                      const uint8_t *rbsp, size_t len)
 {
     static const uint8_t sc[4] = { 0, 0, 0, 1 };
     size_t i, zeros = 0;
     /* Worst case every byte needs an emulation prevention byte. */
-    size_t need = 4 + 2 * len + 2;
+    size_t need = 4 + hdr_len + 2 * len + 2;
     uint8_t *p;
 
     if (au_reserve(c, need) != 0)
@@ -381,7 +390,8 @@ static int au_add_rbsp(PvrContext *c, uint8_t nal_header, const uint8_t *rbsp,
     p = c->au + c->au_len;
     memcpy(p, sc, 4);
     p += 4;
-    *p++ = nal_header;
+    memcpy(p, hdr, hdr_len);
+    p += hdr_len;
 
     for (i = 0; i < len; i++) {
         if (zeros >= 2 && rbsp[i] <= 3) {
@@ -393,6 +403,12 @@ static int au_add_rbsp(PvrContext *c, uint8_t nal_header, const uint8_t *rbsp,
     }
     c->au_len = (size_t)(p - c->au);
     return 0;
+}
+
+static int au_add_rbsp(PvrContext *c, uint8_t nal_header, const uint8_t *rbsp,
+                       size_t len)
+{
+    return au_add_nal(c, &nal_header, 1, rbsp, len);
 }
 
 static int build_h264_sps(const VAPictureParameterBufferH264 *p, Bw *w)
@@ -506,6 +522,244 @@ static int build_h264_pps(const VAPictureParameterBufferH264 *p,
     return bw_trailing(w);
 }
 
+/* ---- HEVC parameter-set synthesis -------------------------------------- */
+
+/*
+ * sps_max_num_reorder_pics is the number of pictures that precede the current
+ * one in output order but follow it in decoding order.  VA-API does not carry
+ * it, and FFmpeg leaves NoPicReorderingFlag clear even for a stream that has
+ * no reordering at all, so it has to be inferred.
+ *
+ * It cannot be copied from the DPB size: the vendor decoder takes it as the
+ * number of pictures to hold before it emits anything, and a client that
+ * knows the real stream pipelined one picture at a time then deadlocks
+ * against a decoder holding three.  A stream that reorders needs a non-zero
+ * value so the component emits in display order (the pump maps emissions to
+ * surfaces by picture order count, which assumes monotonic order); a stream
+ * that does not reorder needs zero for the same reason in reverse.
+ *
+ * Reordering is visible in the picture order count: within a GOP the count
+ * rises by one per picture when nothing is reordered, and jumps when pictures
+ * are decoded later than they are displayed.  A jump of more than one, or a
+ * count that goes backwards, therefore means the stream reorders.  An IDR
+ * restarts the count and is not evidence either way.
+ *
+ * Two is enough for every structure measured on this decoder: 1 to 5
+ * B-frames, 1080p, open-GOP and non-pyramid, while three already breaks a
+ * stream with a single B-frame.
+ */
+#define HEVC_REORDER_B 2
+
+static void hevc_note_poc(PvrContext *c, int is_idr)
+{
+    const VAPictureParameterBufferHEVC *p = &c->hevc_pic;
+    uint32_t poc = (uint32_t)p->CurrPic.pic_order_cnt;
+    unsigned bits = (unsigned)p->log2_max_pic_order_cnt_lsb_minus4 + 4u;
+    uint32_t mask;
+
+    if (bits > 31)
+        bits = 31;
+    mask = (1u << bits) - 1u;
+
+    if (!is_idr && c->have_hevc_poc) {
+        int32_t d = (int32_t)((poc - c->hevc_prev_poc) & mask);
+        if (d & (int32_t)(1u << (bits - 1u)))
+            d -= (int32_t)(1u << bits);
+        if (d <= 0 || d > 1)
+            c->hevc_reorder = HEVC_REORDER_B;
+    }
+    c->hevc_prev_poc = poc;
+    c->have_hevc_poc = 1;
+}
+
+/*
+ * VA-API hands the driver structured HEVC parameters, never the VPS/SPS/PPS
+ * bitstream, because hardware decoders are programmed from the buffers.  The
+ * vendor OMX decoder parses a bitstream, so the sets have to be rebuilt here.
+ * Every field that affects decoding comes from VAPictureParameterBufferHEVC.
+ *
+ * Two things VA-API does not carry are written as absent: the conformance
+ * window (so a cropped stream decodes to its coded size) and the SPS
+ * short-term reference picture sets.  Both are logged when they matter.
+ */
+static int build_hevc_ptl(Bw *w)
+{
+    /* Main profile, level 4.0.  The decoder does not size anything from the
+     * level; it is written so the header is well formed. */
+    if (bw_put(w, 0, 2) != 0) return -1;            /* profile_space */
+    if (bw_put(w, 0, 1) != 0) return -1;            /* tier_flag */
+    if (bw_put(w, 1, 5) != 0) return -1;            /* profile_idc: Main */
+    if (bw_put(w, 0x60000000u, 32) != 0) return -1; /* Main/Main10 compat */
+    if (bw_put(w, 1, 1) != 0) return -1;            /* progressive_source */
+    if (bw_put(w, 0, 1) != 0) return -1;            /* interlaced_source */
+    if (bw_put(w, 1, 1) != 0) return -1;            /* non_packed */
+    if (bw_put(w, 1, 1) != 0) return -1;            /* frame_only */
+    if (bw_put(w, 0, 32) != 0) return -1;           /* reserved 44 bits */
+    if (bw_put(w, 0, 12) != 0) return -1;
+    return bw_put(w, 120, 8);                       /* level_idc 4.0 */
+}
+
+static int build_hevc_vps(const VAPictureParameterBufferHEVC *p, Bw *w)
+{
+    int dpb = (int)p->sps_max_dec_pic_buffering_minus1;
+
+    if (bw_put(w, 0, 4) != 0) return -1;            /* vps id */
+    if (bw_put(w, 1, 1) != 0) return -1;            /* base_layer_internal */
+    if (bw_put(w, 1, 1) != 0) return -1;            /* base_layer_available */
+    if (bw_put(w, 0, 6) != 0) return -1;            /* max_layers_minus1 */
+    if (bw_put(w, 0, 3) != 0) return -1;            /* max_sub_layers_minus1 */
+    if (bw_put(w, 1, 1) != 0) return -1;            /* temporal_id_nesting */
+    if (bw_put(w, 0xffff, 16) != 0) return -1;      /* reserved */
+    if (build_hevc_ptl(w) != 0) return -1;
+    if (bw_put(w, 0, 1) != 0) return -1;            /* sub_layer_ordering */
+    if (bw_ue(w, (unsigned)dpb) != 0) return -1;
+    if (bw_ue(w, 0) != 0) return -1;                /* max_num_reorder */
+    if (bw_ue(w, 0) != 0) return -1;                /* latency_increase */
+    if (bw_put(w, 0, 6) != 0) return -1;            /* max_layer_id */
+    if (bw_ue(w, 0) != 0) return -1;                /* num_layer_sets_minus1 */
+    if (bw_put(w, 0, 1) != 0) return -1;            /* timing_info_present */
+    if (bw_put(w, 0, 1) != 0) return -1;            /* extension_flag */
+    return bw_trailing(w);
+}
+
+static int build_hevc_sps(const VAPictureParameterBufferHEVC *p, int reorder,
+                          Bw *w)
+{
+    int chroma = (int)p->pic_fields.bits.chroma_format_idc;
+    int dpb = (int)p->sps_max_dec_pic_buffering_minus1;
+
+    if (bw_put(w, 0, 4) != 0) return -1;            /* vps id */
+    if (bw_put(w, 0, 3) != 0) return -1;            /* max_sub_layers_minus1 */
+    if (bw_put(w, 1, 1) != 0) return -1;            /* temporal_id_nesting */
+    if (build_hevc_ptl(w) != 0) return -1;
+    if (bw_ue(w, 0) != 0) return -1;                /* sps id */
+    if (bw_ue(w, (unsigned)chroma) != 0) return -1;
+    if (chroma == 3 &&
+        bw_put(w, p->pic_fields.bits.separate_colour_plane_flag, 1) != 0)
+        return -1;
+    if (bw_ue(w, p->pic_width_in_luma_samples) != 0) return -1;
+    if (bw_ue(w, p->pic_height_in_luma_samples) != 0) return -1;
+    if (bw_put(w, 0, 1) != 0) return -1;            /* conformance_window */
+    if (bw_ue(w, p->bit_depth_luma_minus8) != 0) return -1;
+    if (bw_ue(w, p->bit_depth_chroma_minus8) != 0) return -1;
+    if (bw_ue(w, p->log2_max_pic_order_cnt_lsb_minus4) != 0) return -1;
+    if (bw_put(w, 0, 1) != 0) return -1;            /* sub_layer_ordering */
+    if (bw_ue(w, (unsigned)dpb) != 0) return -1;
+    if (bw_ue(w, (unsigned)reorder) != 0) return -1;
+    if (bw_ue(w, 0) != 0) return -1;                /* latency_increase */
+    if (bw_ue(w, p->log2_min_luma_coding_block_size_minus3) != 0) return -1;
+    if (bw_ue(w, p->log2_diff_max_min_luma_coding_block_size) != 0) return -1;
+    if (bw_ue(w, p->log2_min_transform_block_size_minus2) != 0) return -1;
+    if (bw_ue(w, p->log2_diff_max_min_transform_block_size) != 0) return -1;
+    if (bw_ue(w, p->max_transform_hierarchy_depth_inter) != 0) return -1;
+    if (bw_ue(w, p->max_transform_hierarchy_depth_intra) != 0) return -1;
+    if (bw_put(w, p->pic_fields.bits.scaling_list_enabled_flag, 1) != 0)
+        return -1;
+    if (p->pic_fields.bits.scaling_list_enabled_flag &&
+        bw_put(w, 0, 1) != 0)                       /* no explicit list */
+        return -1;
+    if (bw_put(w, p->pic_fields.bits.amp_enabled_flag, 1) != 0) return -1;
+    if (bw_put(w, p->slice_parsing_fields.bits
+                   .sample_adaptive_offset_enabled_flag, 1) != 0)
+        return -1;
+    if (bw_put(w, p->pic_fields.bits.pcm_enabled_flag, 1) != 0) return -1;
+    if (p->pic_fields.bits.pcm_enabled_flag) {
+        if (bw_put(w, p->pcm_sample_bit_depth_luma_minus1, 4) != 0) return -1;
+        if (bw_put(w, p->pcm_sample_bit_depth_chroma_minus1, 4) != 0) return -1;
+        if (bw_ue(w, p->log2_min_pcm_luma_coding_block_size_minus3) != 0)
+            return -1;
+        if (bw_ue(w, p->log2_diff_max_min_pcm_luma_coding_block_size) != 0)
+            return -1;
+        if (bw_put(w, p->pic_fields.bits.pcm_loop_filter_disabled_flag, 1) != 0)
+            return -1;
+    }
+    if (bw_ue(w, 0) != 0) return -1;                /* num_short_term_rps */
+    if (bw_put(w, 0, 1) != 0) return -1;            /* long_term_ref_pics */
+    if (bw_put(w, p->slice_parsing_fields.bits
+                   .sps_temporal_mvp_enabled_flag, 1) != 0)
+        return -1;
+    if (bw_put(w, p->pic_fields.bits.strong_intra_smoothing_enabled_flag,
+               1) != 0)
+        return -1;
+    if (bw_put(w, 0, 1) != 0) return -1;            /* vui_parameters */
+    if (bw_put(w, 0, 1) != 0) return -1;            /* sps_extension */
+    return bw_trailing(w);
+}
+
+static int build_hevc_pps(const VAPictureParameterBufferHEVC *p, int pps_id,
+                          Bw *w)
+{
+    int disabled = (int)p->slice_parsing_fields.bits
+                       .pps_disable_deblocking_filter_flag;
+
+    if (bw_ue(w, (unsigned)pps_id) != 0) return -1;
+    if (bw_ue(w, 0) != 0) return -1;                /* sps id */
+    if (bw_put(w, p->slice_parsing_fields.bits
+                   .dependent_slice_segments_enabled_flag, 1) != 0)
+        return -1;
+    if (bw_put(w, p->slice_parsing_fields.bits.output_flag_present_flag,
+               1) != 0)
+        return -1;
+    if (bw_put(w, p->num_extra_slice_header_bits, 3) != 0) return -1;
+    if (bw_put(w, p->pic_fields.bits.sign_data_hiding_enabled_flag, 1) != 0)
+        return -1;
+    if (bw_put(w, p->slice_parsing_fields.bits.cabac_init_present_flag,
+               1) != 0)
+        return -1;
+    if (bw_ue(w, p->num_ref_idx_l0_default_active_minus1) != 0) return -1;
+    if (bw_ue(w, p->num_ref_idx_l1_default_active_minus1) != 0) return -1;
+    if (bw_se(w, p->init_qp_minus26) != 0) return -1;
+    if (bw_put(w, p->pic_fields.bits.constrained_intra_pred_flag, 1) != 0)
+        return -1;
+    if (bw_put(w, p->pic_fields.bits.transform_skip_enabled_flag, 1) != 0)
+        return -1;
+    if (bw_put(w, p->pic_fields.bits.cu_qp_delta_enabled_flag, 1) != 0)
+        return -1;
+    if (p->pic_fields.bits.cu_qp_delta_enabled_flag &&
+        bw_ue(w, p->diff_cu_qp_delta_depth) != 0)
+        return -1;
+    if (bw_se(w, p->pps_cb_qp_offset) != 0) return -1;
+    if (bw_se(w, p->pps_cr_qp_offset) != 0) return -1;
+    if (bw_put(w, p->slice_parsing_fields.bits
+                   .pps_slice_chroma_qp_offsets_present_flag, 1) != 0)
+        return -1;
+    if (bw_put(w, p->pic_fields.bits.weighted_pred_flag, 1) != 0) return -1;
+    if (bw_put(w, p->pic_fields.bits.weighted_bipred_flag, 1) != 0) return -1;
+    if (bw_put(w, p->pic_fields.bits.transquant_bypass_enabled_flag, 1) != 0)
+        return -1;
+    if (bw_put(w, p->pic_fields.bits.tiles_enabled_flag, 1) != 0) return -1;
+    if (bw_put(w, p->pic_fields.bits.entropy_coding_sync_enabled_flag, 1) != 0)
+        return -1;
+    if (p->pic_fields.bits.tiles_enabled_flag) {
+        if (bw_ue(w, p->num_tile_columns_minus1) != 0) return -1;
+        if (bw_ue(w, p->num_tile_rows_minus1) != 0) return -1;
+        if (bw_put(w, 1, 1) != 0) return -1;        /* uniform_spacing */
+        if (bw_put(w, p->pic_fields.bits
+                       .loop_filter_across_tiles_enabled_flag, 1) != 0)
+            return -1;
+    }
+    if (bw_put(w, p->pic_fields.bits.pps_loop_filter_across_slices_enabled_flag,
+               1) != 0)
+        return -1;
+    if (bw_put(w, 1, 1) != 0) return -1;            /* deblocking control */
+    if (bw_put(w, p->slice_parsing_fields.bits
+                   .deblocking_filter_override_enabled_flag, 1) != 0)
+        return -1;
+    if (bw_put(w, disabled, 1) != 0) return -1;
+    if (!disabled) {
+        if (bw_se(w, p->pps_beta_offset_div2) != 0) return -1;
+        if (bw_se(w, p->pps_tc_offset_div2) != 0) return -1;
+    }
+    if (bw_put(w, 0, 1) != 0) return -1;            /* scaling_list_data */
+    if (bw_put(w, p->slice_parsing_fields.bits.lists_modification_present_flag,
+               1) != 0)
+        return -1;
+    if (bw_ue(w, p->log2_parallel_merge_level_minus2) != 0) return -1;
+    if (bw_put(w, 0, 1) != 0) return -1;            /* slice_hdr_extension */
+    if (bw_put(w, 0, 1) != 0) return -1;            /* pps_extension */
+    return bw_trailing(w);
+}
+
 /* ---- H.264 slice helpers ---------------------------------------------- */
 
 typedef struct {
@@ -550,6 +804,53 @@ static int h264_pps_id_of(const uint8_t *nal, size_t len)
     (void)bits_ue(&b);  /* first_mb_in_slice */
     (void)bits_ue(&b);  /* slice_type */
     return (int)bits_ue(&b);
+}
+
+/*
+ * Picture parameter set id of an HEVC slice.  Returns -1 when the slice is not
+ * the first of its picture, because only the first one carries the id.
+ */
+static int hevc_pps_id_of(const uint8_t *nal, size_t len)
+{
+    uint8_t rbsp[64];
+    size_t i, n = 0, zeros = 0;
+    int type;
+    Bits b;
+
+    if (len < 3)
+        return -1;
+    type = (nal[0] >> 1) & 0x3f;
+
+    /* Strip emulation prevention bytes from the slice header prefix. */
+    for (i = 2; i < len && n < sizeof(rbsp); i++) {
+        if (zeros >= 2 && nal[i] == 3) {
+            zeros = 0;
+            continue;
+        }
+        rbsp[n++] = nal[i];
+        zeros = (nal[i] == 0) ? zeros + 1 : 0;
+    }
+    b.p = rbsp;
+    b.len = n;
+    b.bit = 0;
+
+    if (bits_u(&b, 1) != 1)     /* first_slice_segment_in_pic_flag */
+        return -1;
+    if (type >= 16 && type <= 23)
+        (void)bits_u(&b, 1);    /* no_output_of_prior_pics_flag */
+    return (int)bits_ue(&b);    /* slice_pic_parameter_set_id */
+}
+
+static void remember_hevc_pps(PvrContext *c, int pps_id)
+{
+    int i;
+    for (i = 0; i < c->n_hevc_pps; i++)
+        if (c->hevc_pps_ids[i] == pps_id)
+            return;
+    if (c->n_hevc_pps >= (int)(sizeof(c->hevc_pps_ids) /
+                               sizeof(c->hevc_pps_ids[0])))
+        return;
+    c->hevc_pps_ids[c->n_hevc_pps++] = pps_id;
 }
 
 /* Milliseconds on a monotonic clock, for idle timing. */
@@ -715,15 +1016,23 @@ static void *pump_main(void *arg)
  * An IDR restarts the picture order count, so it also starts a new generation
  * of display-order keys.  Parameter sets are skipped: only a slice decides.
  */
-static int au_has_idr(const uint8_t *p, size_t len)
+static int au_has_idr(int codec, const uint8_t *p, size_t len)
 {
     size_t i;
 
     for (i = 0; i + 4 <= len; i++) {
+        int t;
         if (p[i] != 0 || p[i + 1] != 0 || p[i + 2] != 1)
             continue;
-        if (i + 3 < len && (p[i + 3] & 0x1f) == 5)
-            return 1;
+        if (codec == PVD_HEVC) {
+            t = (p[i + 3] >> 1) & 0x3f;
+            if (t == 19 || t == 20)             /* IDR_W_RADL, IDR_N_LP */
+                return 1;
+        } else {
+            t = p[i + 3] & 0x1f;
+            if (t == 5)
+                return 1;
+        }
     }
     return 0;
 }
@@ -735,6 +1044,7 @@ static const VAProfile g_profiles[] = {
     VAProfileH264Baseline,
     VAProfileH264Main,
     VAProfileH264High,
+    VAProfileHEVCMain,
     VAProfileVP9Profile0,
 };
 
@@ -746,6 +1056,8 @@ static int profile_codec(VAProfile p)
     case VAProfileH264Main:
     case VAProfileH264High:
         return PVD_H264;
+    case VAProfileHEVCMain:
+        return PVD_HEVC;
     case VAProfileVP9Profile0:
         return PVD_VP9;
     default:
@@ -1310,6 +1622,11 @@ static VAStatus pvr_vaBeginPicture(VADriverContextP ctx, VAContextID id,
     c->have_pic = 0;
     c->have_slice = 0;
     c->n_pps = 0;
+    c->have_hevc_pic = 0;
+    c->n_hevc_pps = 0;
+    /* hevc_prev_poc deliberately survives: it is the previous picture's order
+     * count, and hevc_note_poc() needs it to see a reordering jump.  An IDR
+     * re-establishes it without inferring anything. */
     {
         PvrSurface *s = surface_of(d, target);
         s->ready = 0;
@@ -1348,12 +1665,19 @@ static VAStatus pvr_vaRenderPicture(VADriverContextP ctx, VAContextID id,
         if (!b)
             return VA_STATUS_ERROR_INVALID_BUFFER;
 
+        if (g_debug)
+            vlog("ctx %u buffer type=0x%x size=%u", (unsigned)c->id,
+                 (unsigned)b->type, (unsigned)b->size);
         switch (b->type) {
         case VAPictureParameterBufferType:
             if (b->size >= sizeof(VAPictureParameterBufferH264) &&
                 profile_codec(c->profile) == PVD_H264) {
                 memcpy(&c->pic, b->data, sizeof(c->pic));
                 c->have_pic = 1;
+            } else if (b->size >= sizeof(VAPictureParameterBufferHEVC) &&
+                       profile_codec(c->profile) == PVD_HEVC) {
+                memcpy(&c->hevc_pic, b->data, sizeof(c->hevc_pic));
+                c->have_hevc_pic = 1;
             } else if (b->size >= sizeof(VADecPictureParameterBufferVP9) &&
                        profile_codec(c->profile) == PVD_VP9) {
                 const VADecPictureParameterBufferVP9 *p = b->data;
@@ -1378,6 +1702,16 @@ static VAStatus pvr_vaRenderPicture(VADriverContextP ctx, VAContextID id,
                     return VA_STATUS_ERROR_INVALID_PARAMETER;
                 remember_pps(c, h264_pps_id_of(b->data, b->size),
                              &c->last_slice);
+                if (au_add_raw(c, sc, 4) != 0 ||
+                    au_add_raw(c, b->data, b->size) != 0)
+                    return VA_STATUS_ERROR_ALLOCATION_FAILED;
+                c->n_slices++;
+            } else if (codec == PVD_HEVC) {
+                static const uint8_t sc[4] = { 0, 0, 0, 1 };
+                int pps_id = hevc_pps_id_of(b->data, b->size);
+
+                if (pps_id >= 0)
+                    remember_hevc_pps(c, pps_id);
                 if (au_add_raw(c, sc, 4) != 0 ||
                     au_add_raw(c, b->data, b->size) != 0)
                     return VA_STATUS_ERROR_ALLOCATION_FAILED;
@@ -1409,6 +1743,9 @@ static void picture_size(const PvrContext *c, int codec, int *w, int *h)
         int fmo = c->pic.seq_fields.bits.frame_mbs_only_flag;
         *w = (int)mbw * 16;
         *h = (int)mbh * 16 * (2 - fmo);
+    } else if (codec == PVD_HEVC) {
+        *w = (int)c->hevc_pic.pic_width_in_luma_samples;
+        *h = (int)c->hevc_pic.pic_height_in_luma_samples;
     } else if (codec == PVD_VP9) {
         *w = c->vp9_w;
         *h = c->vp9_h;
@@ -1478,6 +1815,7 @@ static VAStatus pvr_vaEndPicture(VADriverContextP ctx, VAContextID id)
     PvrDriver *d = drv_of(ctx);
     PvrContext *c = context_of(d, id);
     int codec;
+    int is_idr = 0;
     VAStatus st = VA_STATUS_SUCCESS;
 
     if (!c)
@@ -1556,6 +1894,101 @@ out:
         }
     }
 
+    if (codec == PVD_HEVC) {
+        uint8_t *slices = c->au;
+        size_t slices_len = c->au_len;
+        Bw w;
+        uint8_t hdr[2048];
+        int i;
+        VAStatus rc = VA_STATUS_SUCCESS;
+
+        if (!c->have_hevc_pic || c->n_hevc_pps == 0) {
+            free(slices);
+            c->au = NULL;
+            c->au_len = c->au_cap = 0;
+            return VA_STATUS_ERROR_INVALID_PARAMETER;
+        }
+        is_idr = au_has_idr(codec, slices, slices_len);
+        {
+            int was = c->hevc_reorder;
+
+            hevc_note_poc(c, is_idr);
+            if (c->hevc_reorder != was)
+                vlog("HEVC: stream reorders, declaring "
+                     "sps_max_num_reorder_pics=%d", c->hevc_reorder);
+        }
+
+        if (c->hevc_pic.num_short_term_ref_pic_sets > 0 &&
+            !d->warned_hevc_rps) {
+            d->warned_hevc_rps = 1;
+            vlog("HEVC: the SPS carries %u short-term RPS and VA-API does not "
+                 "expose them; writing none, so a stream that references them "
+                 "may decode incorrectly",
+                 (unsigned)c->hevc_pic.num_short_term_ref_pic_sets);
+        }
+
+        c->au = NULL;
+        c->au_len = c->au_cap = 0;
+
+        memset(&w, 0, sizeof(w));
+        w.buf = hdr;
+        w.cap = sizeof(hdr);
+        if (build_hevc_vps(&c->hevc_pic, &w) != 0) {
+            rc = VA_STATUS_ERROR_ENCODING_ERROR;
+            goto hevc_out;
+        }
+        {
+            static const uint8_t vps_hdr[2] = { 0x40, 0x01 };
+            if (au_add_nal(c, vps_hdr, 2, hdr, w.len) != 0) {
+                rc = VA_STATUS_ERROR_ALLOCATION_FAILED;
+                goto hevc_out;
+            }
+        }
+
+        memset(&w, 0, sizeof(w));
+        w.buf = hdr;
+        w.cap = sizeof(hdr);
+        if (build_hevc_sps(&c->hevc_pic, c->hevc_reorder, &w) != 0) {
+            rc = VA_STATUS_ERROR_ENCODING_ERROR;
+            goto hevc_out;
+        }
+        {
+            static const uint8_t sps_hdr[2] = { 0x42, 0x01 };
+            if (au_add_nal(c, sps_hdr, 2, hdr, w.len) != 0) {
+                rc = VA_STATUS_ERROR_ALLOCATION_FAILED;
+                goto hevc_out;
+            }
+        }
+
+        for (i = 0; i < c->n_hevc_pps; i++) {
+            static const uint8_t pps_hdr[2] = { 0x44, 0x01 };
+            memset(&w, 0, sizeof(w));
+            w.buf = hdr;
+            w.cap = sizeof(hdr);
+            if (build_hevc_pps(&c->hevc_pic, c->hevc_pps_ids[i], &w) != 0) {
+                rc = VA_STATUS_ERROR_ENCODING_ERROR;
+                goto hevc_out;
+            }
+            if (au_add_nal(c, pps_hdr, 2, hdr, w.len) != 0) {
+                rc = VA_STATUS_ERROR_ALLOCATION_FAILED;
+                goto hevc_out;
+            }
+        }
+
+        if (au_add_raw(c, slices, slices_len) != 0) {
+            rc = VA_STATUS_ERROR_ALLOCATION_FAILED;
+            goto hevc_out;
+        }
+hevc_out:
+        free(slices);
+        if (rc != VA_STATUS_SUCCESS) {
+            free(c->au);
+            c->au = NULL;
+            c->au_len = c->au_cap = 0;
+            return rc;
+        }
+    }
+
     /*
      * Work out where this picture belongs in display order.
      *
@@ -1570,7 +2003,14 @@ out:
         int32_t bot = c->pic.CurrPic.BottomFieldOrderCnt;
         uint32_t poc = (uint32_t)(top > bot ? top : bot);
 
-        if (au_has_idr(c->au, c->au_len))
+        if (au_has_idr(codec, c->au, c->au_len))
+            c->gen++;
+        c->cur_poc = poc;
+        c->have_key = 1;
+    } else if (codec == PVD_HEVC) {
+        uint32_t poc = (uint32_t)c->hevc_pic.CurrPic.pic_order_cnt;
+
+        if (is_idr)
             c->gen++;
         c->cur_poc = poc;
         c->have_key = 1;
@@ -1644,8 +2084,9 @@ out:
             if (dump) {
                 char path[512];
                 FILE *fp;
-                snprintf(path, sizeof(path), "%s.%llu.h264", dump,
-                         (unsigned long long)seq);
+                snprintf(path, sizeof(path), "%s.%llu.%s", dump,
+                         (unsigned long long)seq,
+                         codec == PVD_HEVC ? "h265" : "h264");
                 fp = fopen(path, "wb");
                 if (fp) {
                     fwrite(c->au, 1, c->au_len, fp);

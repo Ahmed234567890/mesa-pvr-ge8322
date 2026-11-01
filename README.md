@@ -32,14 +32,15 @@ GE8322 (BVNC `22.86.104.218`), targeting the Samsung Galaxy A03 Core
 > libhybris: it reports OpenCL 3.0 (OpenCL C 1.2) with 1 compute unit, runs real
 > kernels, and a generated `libOpenCL.so.1` shim lets ordinary `-lOpenCL`
 > applications reach the GPU. The SPRD video block also runs in hardware
-> through the same libhybris stack: H.264/HEVC encode, and H.264/HEVC/MPEG-4/H.263/VP9 decode.
-> H.264/HEVC/H.263/VP9 decode is bit-exact against FFmpeg; MPEG-4 matches luma
-> exactly and chroma within ±1. See
-> [encoders/README.md](encoders/README.md). The same H.264 decoder is also
-> reachable through a VA-API driver in [video/](video/), so unmodified VA-API
-> clients (FFmpeg `-hwaccel vaapi`, mpv, GStreamer `vah264dec`, Chromium) decode
-> on the GPU with no per-application change; B-frame streams up to 1080p and a
-> mid-stream resolution change are bit-exact against software. Mesa GLX still
+> through the same libhybris stack: H.264/HEVC encode, and
+> H.264/HEVC/MPEG-4/H.263/VP9 decode. H.264/HEVC/H.263/VP9 decode is bit-exact
+> against FFmpeg; MPEG-4 matches luma exactly and chroma within ±1. See
+> [encoders/README.md](encoders/README.md). The same H.264 and HEVC decoders are
+> also reachable through a VA-API driver in [video/](video/), so unmodified
+> VA-API clients (FFmpeg `-hwaccel vaapi`, mpv, GStreamer `vah264dec`/
+> `vahevcdec`, Chromium) decode on the GPU with no per-application change;
+> B-frame streams up to 1080p and a mid-stream resolution change are bit-exact
+> against software, for both codecs. Mesa GLX still
 > reports llvmpipe,
 > and OpenGL 3.x/4.x is not available on this hardware. Phase 2 removed the
 > original Zink blocker (`libsysvk` now supplies
@@ -62,7 +63,8 @@ GE8322 (BVNC `22.86.104.218`), targeting the Samsung Galaxy A03 Core
   decoders through libhybris, including the Android 14 shim and the two vendor
   patches
 - [video/README.md](video/README.md) — VA-API driver (`pvr_drv_video.so`) on top
-  of the SPRD H.264 decoder, so unmodified VA-API applications decode on the GPU
+  of the SPRD H.264 and HEVC decoders, so unmodified VA-API applications decode
+  on the GPU
 - [TERMUX-X11-DESKTOP.md](TERMUX-X11-DESKTOP.md) — XFCE startup and Prism/Minecraft
   status on the phone's Termux:X11 display
 - [bridge/README.md](bridge/README.md) — vendor Vulkan HAL → libhybris →
