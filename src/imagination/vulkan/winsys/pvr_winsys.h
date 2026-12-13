@@ -44,6 +44,10 @@
 #include "vk_sync_timeline.h"
 
 #define PVR_DRM_DRIVER_NAME "powervr"
+/* Android vendor kernels expose the Services DRM driver as "pvr" through
+ * drmGetVersion(), even though the kernel module itself is named pvrsrvkm.
+ * Keep the DRM version name here; do not confuse it with the module name.
+ */
 #define PVR_SRV_DRIVER_NAME "pvr"
 
 struct pvr_device_info;
@@ -56,6 +60,12 @@ struct pvr_winsys_heaps {
    struct pvr_winsys_heap *transfer_frag_heap;
    struct pvr_winsys_heap *usc_heap;
    struct pvr_winsys_heap *vis_test_heap;
+
+   /* Optional PM/firmware protected heap. Required by the pvrsrvkm winsys on
+    * DDK 1.18 to allocate the PM free list (RGXCreateFreeList2 requires a
+    * PMMETA_PROTECT PMR mapped through a matching reservation2).
+    */
+   struct pvr_winsys_heap *pm_meta_heap;
 };
 
 struct pvr_winsys_static_data_offsets {
@@ -382,6 +392,7 @@ struct pvr_winsys_ops {
    VkResult (*heap_alloc)(struct pvr_winsys_heap *heap,
                           uint64_t size,
                           uint64_t alignment,
+                          uint32_t ws_flags,
                           struct pvr_winsys_vma **vma_out);
    void (*heap_free)(struct pvr_winsys_vma *vma);
 

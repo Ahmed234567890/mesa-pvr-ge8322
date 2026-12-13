@@ -127,20 +127,38 @@ void pvr_arch_rt_mtile_info_init(const struct pvr_device_info *dev_info,
    rogue_get_num_macrotiles_xy(dev_info, &info->mtiles_x, &info->mtiles_y);
 
    if (PVR_HAS_FEATURE(dev_info, simple_internal_parameter_format)) {
-      assert(PVR_GET_FEATURE_VALUE(dev_info,
-                                   simple_parameter_format_version,
-                                   0) == 2);
-      /* Set up 16 macrotiles with a multiple of 2x2 tiles per macrotile,
-       * which is aligned to a tile group.
-       */
-      info->mtile_x1 = DIV_ROUND_UP(info->num_tiles_x, 8) * 2;
-      info->mtile_y1 = DIV_ROUND_UP(info->num_tiles_y, 8) * 2;
-      info->mtile_x2 = 0;
-      info->mtile_y2 = 0;
-      info->mtile_x3 = 0;
-      info->mtile_y3 = 0;
-      info->x_tile_max = ALIGN_POT(info->num_tiles_x, 2) - 1;
-      info->y_tile_max = ALIGN_POT(info->num_tiles_y, 2) - 1;
+      const uint32_t version =
+         PVR_GET_FEATURE_VALUE(dev_info, simple_parameter_format_version, 0);
+
+      if (version == 2) {
+         /* Set up 16 macrotiles with a multiple of 2x2 tiles per macrotile,
+          * which is aligned to a tile group.
+          */
+         info->mtile_x1 = DIV_ROUND_UP(info->num_tiles_x, 8) * 2;
+         info->mtile_y1 = DIV_ROUND_UP(info->num_tiles_y, 8) * 2;
+         info->mtile_x2 = 0;
+         info->mtile_y2 = 0;
+         info->mtile_x3 = 0;
+         info->mtile_y3 = 0;
+         info->x_tile_max = ALIGN_POT(info->num_tiles_x, 2) - 1;
+         info->y_tile_max = ALIGN_POT(info->num_tiles_y, 2) - 1;
+      } else {
+         /* SIMPLE_INTERNAL_PARAMETER_FORMAT v1 (GE8322, GE8300) uses a
+          * single macrotile covering the whole render target. The vendor
+          * DDK 1.18 RGXAddRenderTarget() computes the macrotile dimensions
+          * from the unaligned tile counts, while CR_ISP_MTILE_SIZE applies
+          * the sample scaling separately.
+          */
+         assert(version == 1);
+         info->mtile_x1 = info->num_tiles_x;
+         info->mtile_y1 = info->num_tiles_y;
+         info->mtile_x2 = 0;
+         info->mtile_y2 = 0;
+         info->mtile_x3 = 0;
+         info->mtile_y3 = 0;
+         info->x_tile_max = info->num_tiles_x - 1;
+         info->y_tile_max = info->num_tiles_y - 1;
+      }
    } else {
       /* Set up 16 macrotiles with a multiple of 4x4 tiles per macrotile. */
       info->mtile_x1 = ALIGN_POT(DIV_ROUND_UP(info->num_tiles_x, 4), 4);
@@ -441,8 +459,15 @@ pvr_rt_mlist_data_init(struct pvr_device *device,
    /* No known cores where the Mlist size could be 0 */
    assert(mlist_size > 0);
 
+   /* The MList is accessed by the firmware and therefore carries
+    * PM_FW_PROTECT. On the vendor DDK the kernel only accepts such
+    * reservations for PM-protected heaps, so use the PM Meta Protected
+    * heap (heap[10]) when the winsys exposes it.
+    */
    result = pvr_bo_alloc(device,
-                         device->heaps.general_heap,
+                         device->heaps.pm_meta_heap
+                            ? device->heaps.pm_meta_heap
+                            : device->heaps.general_heap,
                          mlist_size * num_rt_datas,
                          ROGUE_CR_PM_MTILE_ARRAY_BASE_ADDR_ALIGNMENT,
                          PVR_BO_ALLOC_FLAG_GPU_UNCACHED |

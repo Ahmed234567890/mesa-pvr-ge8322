@@ -12,6 +12,7 @@
 
 #include "pvr_physical_device.h"
 
+#include <stdio.h>
 #include <sys/sysmacros.h>
 
 #include "git_sha1.h"
@@ -36,6 +37,8 @@
 #include "pvr_macros.h"
 #include "pvr_winsys.h"
 #include "pvr_wsi.h"
+
+#define PVR_PDEV_DBG(...) fprintf(stderr, "PVRDBG[pdev]: " __VA_ARGS__)
 
 #define VK_VENDOR_ID_IMAGINATION 0x1010
 
@@ -1181,6 +1184,7 @@ VkResult pvr_physical_device_init(struct pvr_physical_device *pdevice,
    char *render_path;
    VkResult result;
 
+   PVR_PDEV_DBG("init start render=%s\n", drm_render_device->nodes[DRM_NODE_RENDER]);
    render_path = vk_strdup(&instance->vk.alloc,
                            drm_render_device->nodes[DRM_NODE_RENDER],
                            VK_SYSTEM_ALLOCATION_SCOPE_INSTANCE);
@@ -1221,6 +1225,7 @@ VkResult pvr_physical_device_init(struct pvr_physical_device *pdevice,
    result =
       pvr_winsys_create(render_path, display_path, true,
                         &instance->vk.alloc, &ws);
+   PVR_PDEV_DBG("pvr_winsys_create -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_vk_free_display_path;
 
@@ -1232,9 +1237,13 @@ VkResult pvr_physical_device_init(struct pvr_physical_device *pdevice,
    result = ws->ops->device_info_init(ws,
                                       &pdevice->dev_info,
                                       &pdevice->dev_runtime_info);
+   PVR_PDEV_DBG("device_info_init -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_pvr_winsys_destroy;
 
+   PVR_PDEV_DBG("conformant=%d env=%s\n",
+                pvr_device_is_conformant(&pdevice->dev_info),
+                os_get_option("PVR_I_WANT_A_BROKEN_VULKAN_DRIVER") ? "yes" : "no");
    if (!pvr_device_is_conformant(&pdevice->dev_info)) {
       if (!os_get_option("PVR_I_WANT_A_BROKEN_VULKAN_DRIVER")) {
          result = vk_errorf(instance,
@@ -1265,6 +1274,7 @@ VkResult pvr_physical_device_init(struct pvr_physical_device *pdevice,
    pvr_physical_device_get_supported_extensions(&supported_extensions, instance);
    pvr_physical_device_get_supported_features(&pdevice->dev_info,
                                               &supported_features);
+   PVR_PDEV_DBG("collecting properties\n");
    if (!pvr_physical_device_get_properties(pdevice, &supported_properties)) {
       result = vk_errorf(instance,
                          VK_ERROR_INITIALIZATION_FAILED,
@@ -1288,6 +1298,7 @@ VkResult pvr_physical_device_init(struct pvr_physical_device *pdevice,
                                     &supported_features,
                                     &supported_properties,
                                     &dispatch_table);
+   PVR_PDEV_DBG("vk_physical_device_init -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_pvr_winsys_destroy;
 
@@ -1295,6 +1306,7 @@ VkResult pvr_physical_device_init(struct pvr_physical_device *pdevice,
 
    pvr_physical_device_setup_uuids(pdevice);
 
+   PVR_PDEV_DBG("setup_pipeline_cache\n");
    if (!pvr_physical_device_setup_pipeline_cache(pdevice)) {
       result = vk_errorf(NULL,
                          VK_ERROR_INITIALIZATION_FAILED,
@@ -1304,8 +1316,10 @@ VkResult pvr_physical_device_init(struct pvr_physical_device *pdevice,
 
    pdevice->vk.supported_sync_types = ws->sync_types;
 
+   PVR_PDEV_DBG("pco_ctx_create\n");
    pdevice->pco_ctx =
       pco_ctx_create(&pdevice->dev_info, &pdevice->dev_runtime_info, NULL);
+   PVR_PDEV_DBG("pco_ctx_create -> %p\n", (void *)pdevice->pco_ctx);
    if (!pdevice->pco_ctx) {
       result = vk_errorf(instance,
                          VK_ERROR_INITIALIZATION_FAILED,
@@ -1316,12 +1330,15 @@ VkResult pvr_physical_device_init(struct pvr_physical_device *pdevice,
                         pco_usclib_0_nir,
                         sizeof(pco_usclib_0_nir));
 
+   PVR_PDEV_DBG("wsi_init\n");
    result = pvr_wsi_init(pdevice);
+   PVR_PDEV_DBG("wsi_init -> %d\n", result);
    if (result != VK_SUCCESS) {
       vk_error(instance, result);
       goto err_free_pco_ctx;
    }
 
+   PVR_PDEV_DBG("init success\n");
    return VK_SUCCESS;
 
 err_free_pco_ctx:

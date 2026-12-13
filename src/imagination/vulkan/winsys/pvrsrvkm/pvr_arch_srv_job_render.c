@@ -28,6 +28,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <vulkan/vulkan.h>
@@ -57,9 +58,15 @@
 struct pvr_srv_winsys_free_list {
    struct pvr_winsys_free_list base;
 
-   void *handle;
+   /* DDK 1.18 handles are 64-bit even for 32-bit clients. */
+   uint64_t handle;
 
    struct pvr_srv_winsys_free_list *parent;
+
+   /* Maximum size of the free list in pages. The kernel uses this to
+    * calculate the MList size required by RGXCreateHWRTDataSet2().
+    */
+   uint32_t max_num_pages;
 };
 
 #define to_pvr_srv_winsys_free_list(free_list) \
@@ -68,8 +75,16 @@ struct pvr_srv_winsys_free_list {
 struct pvr_srv_winsys_rt_dataset {
    struct pvr_winsys_rt_dataset base;
 
+   /* PMR-backed type-42 reservation passed to RGXCreateHWRTDataSet2(). The
+    * kernel keeps references to both the reservation and the PMR until the
+    * HWRT datasets are destroyed, and it needs the reservation to remain
+    * mapped so that UnrefAndReleaseCriticalBuffer() can find the PMR.
+    */
+   struct pvr_winsys_bo *hwrt_resv_bo;
+   struct pvr_winsys_vma *hwrt_resv_vma;
+
    struct {
-      void *handle;
+      uint64_t handle;
       struct pvr_srv_sync_prim *sync_prim;
    } rt_datas[ROGUE_FWIF_NUM_RTDATAS];
 };
@@ -81,7 +96,7 @@ struct pvr_srv_winsys_render_ctx {
    struct pvr_winsys_render_ctx base;
 
    /* Handle to kernel context. */
-   void *handle;
+   uint64_t handle;
 
    int timeline_geom;
    int timeline_frag;
@@ -299,20 +314,61 @@ static void pvr_rogue_ct_te_init(const struct pvr_device_info *dev_info,
    te_regs->mtile_stride = mtile_info->mtile_x1 * mtile_info->mtile_y1;
 }
 
+static uint64_t
+pvr_srv_hwrt_critical_buffer_size(
+   const struct pvr_winsys_rt_dataset_create_info *create_info)
+{
+   const struct pvr_srv_winsys_free_list *local =
+      to_pvr_srv_winsys_free_list(create_info->local_free_list);
+   uint64_t max_pages = local->max_num_pages;
+   uint64_t mlist_size;
+   uint64_t pte_pages;
+   uint64_t pde_pages;
+   uint64_t pce_pages;
+
+   if (local->parent)
+      max_pages += local->parent->max_num_pages;
+
+   /* Match RGXCalcMListSize() in the vendor DDK 1.18 kernel. The kernel
+    * receives the maximum free-list sizes in pages and shifts them by 12
+    * to obtain bytes.
+    */
+   mlist_size = (max_pages << 12) >> 21;
+   if (mlist_size == 0)
+      mlist_size = 1;
+
+   pte_pages = mlist_size;
+   pde_pages = pte_pages >> 9;
+   if (pde_pages == 0)
+      pde_pages = 1;
+   pce_pages = pde_pages >> 10;
+   if (pce_pages == 0)
+      pce_pages = 1;
+
+   mlist_size = (pte_pages + pde_pages + pce_pages) * 8;
+   mlist_size = ALIGN_POT(mlist_size, 0x1000);
+
+   /* RGXCreateHWRTDataSet2() validates that the PMR is at least twice the
+    * MList size. Keep a comfortable minimum so that the reservation does not
+    * have to be recreated when the free list grows within its maximum size.
+    */
+   return MAX2(0x10000, 2 * mlist_size);
+}
+
 VkResult PVR_PER_ARCH(srv_render_target_dataset_create)(
    struct pvr_winsys *ws,
    const struct pvr_winsys_rt_dataset_create_info *create_info,
    const struct pvr_device_info *dev_info,
    struct pvr_winsys_rt_dataset **const rt_dataset_out)
 {
-   const pvr_dev_addr_t macrotile_addrs[ROGUE_FWIF_NUM_RTDATAS] = {
-      [0] = create_info->rt_datas[0].macrotile_array_dev_addr,
-      [1] = create_info->rt_datas[1].macrotile_array_dev_addr,
-   };
-   const pvr_dev_addr_t pm_mlist_addrs[ROGUE_FWIF_NUM_RTDATAS] = {
-      [0] = create_info->rt_datas[0].pm_mlist_dev_addr,
-      [1] = create_info->rt_datas[1].pm_mlist_dev_addr,
-   };
+   /* The vendor DDK 1.18 user-mode driver passes a zeroed macrotile-list
+    * array to RGXCreateHWRTDataSet2(). The kernel only treats these entries
+    * as PM device addresses and validates them with ValidatePMAddrs()
+    * (addr >> 37 must be < 5). Mesa's MList BO lives in the PM Meta Protected
+    * heap at 0xfa00000000, which fails that check, so match the vendor and
+    * leave the array zeroed. The kernel suballocates the MList itself.
+    */
+   const pvr_dev_addr_t pm_mlist_addrs[ROGUE_FWIF_NUM_RTDATAS] = { 0 };
    const pvr_dev_addr_t rgn_header_addrs[ROGUE_FWIF_NUM_RTDATAS] = {
       [0] = create_info->rt_datas[0].rgn_header_dev_addr,
       [1] = create_info->rt_datas[1].rgn_header_dev_addr,
@@ -321,9 +377,13 @@ VkResult PVR_PER_ARCH(srv_render_target_dataset_create)(
    struct pvr_srv_winsys *srv_ws = to_pvr_srv_winsys(ws);
    struct pvr_srv_winsys_free_list *srv_local_free_list =
       to_pvr_srv_winsys_free_list(create_info->local_free_list);
-   void *free_lists[ROGUE_FW_MAX_FREELISTS] = { NULL };
+   struct pvr_winsys_bo *hwrt_resv_bo;
+   struct pvr_winsys_vma *hwrt_resv_vma;
+   void *hwrt_reservation;
+   uint64_t hwrt_resv_size;
+   uint64_t free_lists[ROGUE_FW_MAX_FREELISTS] = { 0 };
    struct pvr_srv_winsys_rt_dataset *srv_rt_dataset;
-   void *handles[ROGUE_FWIF_NUM_RTDATAS];
+   uint64_t handles[ROGUE_FWIF_NUM_RTDATAS];
    struct pvr_rogue_cr_te rogue_te_regs;
    struct pvr_rt_mtile_info mtile_info;
    uint32_t isp_mtile_size;
@@ -365,11 +425,82 @@ VkResult PVR_PER_ARCH(srv_render_target_dataset_create)(
                         create_info->samples,
                         &rogue_te_regs);
 
+   if (!srv_ws->pm_meta_heap_present) {
+      result = vk_errorf(NULL,
+                         VK_ERROR_INITIALIZATION_FAILED,
+                         "PM Meta Protected heap is required by "
+                         "RGXCreateHWRTDataSet2()");
+      goto err_vk_free_srv_rt_dataset;
+   }
+
+   hwrt_resv_size = pvr_srv_hwrt_critical_buffer_size(create_info);
+
+   result = ws->ops->buffer_create(ws,
+                                   hwrt_resv_size,
+                                   ws->page_size,
+                                   PVR_WINSYS_BO_TYPE_GPU,
+                                   PVR_WINSYS_BO_FLAG_GPU_UNCACHED |
+                                      PVR_WINSYS_BO_FLAG_PM_FW_PROTECT,
+                                   &hwrt_resv_bo);
+   if (result != VK_SUCCESS)
+      goto err_vk_free_srv_rt_dataset;
+
+   srv_rt_dataset->hwrt_resv_bo = hwrt_resv_bo;
+
+   result = ws->ops->heap_alloc(&srv_ws->pm_meta_heap.base,
+                                hwrt_resv_size,
+                                ws->page_size,
+                                PVR_WINSYS_BO_FLAG_GPU_UNCACHED |
+                                   PVR_WINSYS_BO_FLAG_PM_FW_PROTECT,
+                                &hwrt_resv_vma);
+   if (result != VK_SUCCESS)
+      goto err_destroy_hwrt_resv_bo;
+
+   result = ws->ops->vma_map(hwrt_resv_vma,
+                             hwrt_resv_bo,
+                             0,
+                             hwrt_resv_size,
+                             NULL);
+   if (result != VK_SUCCESS) {
+      ws->ops->heap_free(hwrt_resv_vma);
+      goto err_destroy_hwrt_resv_bo;
+   }
+
+   srv_rt_dataset->hwrt_resv_vma = hwrt_resv_vma;
+   hwrt_reservation =
+      ((struct pvr_srv_winsys_vma *)hwrt_resv_vma)->reservation;
+
+   /* PVRDBG: dump every address array that the kernel validates with
+    * ValidatePMAddrs(), plus the reservation handle. All entries must either
+    * be zero or have addr >> 37 < 5 for RGXCreateHWRTDataSet2() to accept them.
+    */
+   fprintf(stderr,
+           "PVRDBG[arch]: hwrt2 payload res=0x%llx res_size=0x%llx "
+           "free_lists=0x%llx/0x%llx max_pages=%u/%u\n"
+           "PVRDBG[arch]:   mlist[0]=0x%llx mlist[1]=0x%llx "
+           "rtc=0x%llx rgn[0]=0x%llx rgn[1]=0x%llx "
+           "tail=0x%llx vheap=0x%llx\n",
+           (unsigned long long)(uintptr_t)hwrt_reservation,
+           (unsigned long long)hwrt_resv_size,
+           (unsigned long long)free_lists[0],
+           (unsigned long long)free_lists[1],
+           srv_local_free_list->max_num_pages,
+           srv_local_free_list->parent ?
+              srv_local_free_list->parent->max_num_pages : 0,
+           (unsigned long long)pm_mlist_addrs[0].addr,
+           (unsigned long long)pm_mlist_addrs[1].addr,
+           (unsigned long long)create_info->rtc_dev_addr.addr,
+           (unsigned long long)rgn_header_addrs[0].addr,
+           (unsigned long long)rgn_header_addrs[1].addr,
+           (unsigned long long)create_info->tpc_dev_addr.addr,
+           (unsigned long long)create_info->vheap_table_dev_addr.addr);
+   fflush(stderr);
+
    result = pvr_srv_rgx_create_hwrt_dataset(
       ws->render_fd,
       pvr_rogue_get_cr_multisamplectl_val(create_info->samples, true),
       pvr_rogue_get_cr_multisamplectl_val(create_info->samples, false),
-      macrotile_addrs,
+      hwrt_reservation,
       pm_mlist_addrs,
       &create_info->rtc_dev_addr,
       rgn_header_addrs,
@@ -395,10 +526,19 @@ VkResult PVR_PER_ARCH(srv_render_target_dataset_create)(
       create_info->layers,
       handles);
    if (result != VK_SUCCESS)
-      goto err_vk_free_srv_rt_dataset;
+      goto err_unmap_hwrt_resv;
 
    srv_rt_dataset->rt_datas[0].handle = handles[0];
    srv_rt_dataset->rt_datas[1].handle = handles[1];
+
+   fprintf(stderr,
+           "PVRDBG[arch]: hwrt handles=0x%llx/0x%llx free_lists=0x%llx/0x%llx "
+           "res=0x%llx\n",
+           (unsigned long long)handles[0], (unsigned long long)handles[1],
+           (unsigned long long)free_lists[0],
+           (unsigned long long)free_lists[1],
+           (unsigned long long)(uintptr_t)hwrt_reservation);
+   fflush(stderr);
 
    for (uint32_t i = 0; i < ARRAY_SIZE(srv_rt_dataset->rt_datas); i++) {
       srv_rt_dataset->rt_datas[i].sync_prim = pvr_srv_sync_prim_alloc(srv_ws);
@@ -421,6 +561,13 @@ err_srv_sync_prim_free:
                                           srv_rt_dataset->rt_datas[i].handle);
       }
    }
+
+err_unmap_hwrt_resv:
+   ws->ops->vma_unmap(srv_rt_dataset->hwrt_resv_vma);
+   ws->ops->heap_free(srv_rt_dataset->hwrt_resv_vma);
+
+err_destroy_hwrt_resv_bo:
+   ws->ops->buffer_destroy(srv_rt_dataset->hwrt_resv_bo);
 
 err_vk_free_srv_rt_dataset:
    vk_free(ws->alloc, srv_rt_dataset);
@@ -768,7 +915,7 @@ VkResult PVR_PER_ARCH(srv_winsys_render_submit)(
       to_pvr_srv_winsys_rt_dataset(submit_info->rt_dataset);
    struct pvr_srv_sync_prim *sync_prim =
       srv_rt_dataset->rt_datas[submit_info->rt_data_idx].sync_prim;
-   void *rt_data_handle =
+   void *rt_data_handle = (void *)(uintptr_t)
       srv_rt_dataset->rt_datas[submit_info->rt_data_idx].handle;
    const struct pvr_srv_winsys_render_ctx *srv_ctx =
       to_pvr_srv_winsys_render_ctx(ctx);
@@ -865,7 +1012,7 @@ VkResult PVR_PER_ARCH(srv_winsys_render_submit)(
        * pass in anything. We'll just pass in NULL.
        */
       result = pvr_srv_rgx_kick_render2(srv_ws->base.render_fd,
-                                        srv_ctx->handle,
+                                        (void *)(uintptr_t)srv_ctx->handle,
                                         frag_to_geom_fence_count,
                                         &sync_prim->ctx->block_handle,
                                         &sync_prim->offset,

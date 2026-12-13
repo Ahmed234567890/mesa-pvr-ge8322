@@ -118,7 +118,9 @@ VkResult pvr_free_list_create(struct pvr_device *device,
     * the comment above about aligning to the SLC cache line size.
     */
    result = pvr_bo_alloc(device,
-                         device->heaps.general_heap,
+                         device->heaps.pm_meta_heap
+                            ? device->heaps.pm_meta_heap
+                            : device->heaps.general_heap,
                          size,
                          addr_alignment,
                          bo_flags,

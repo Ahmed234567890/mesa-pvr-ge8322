@@ -540,6 +540,7 @@ VkResult pvr_bind_memory(struct pvr_device *device,
    result = device->ws->ops->heap_alloc(device->heaps.general_heap,
                                         virt_size,
                                         alignment,
+                                        0,
                                         &vma);
    if (result != VK_SUCCESS)
       goto err_out;

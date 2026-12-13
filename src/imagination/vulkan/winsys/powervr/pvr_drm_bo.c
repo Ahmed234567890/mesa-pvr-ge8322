@@ -402,11 +402,14 @@ err_out:
 VkResult pvr_drm_winsys_heap_alloc(struct pvr_winsys_heap *heap,
                                    uint64_t size,
                                    uint64_t alignment,
+                                   uint32_t ws_flags,
                                    struct pvr_winsys_vma **const vma_out)
 {
    const struct pvr_drm_winsys *const drm_ws = to_pvr_drm_winsys(heap->ws);
    struct pvr_drm_winsys_vma *drm_vma;
    VkResult result;
+
+   (void)ws_flags;
 
    drm_vma = vk_alloc(drm_ws->base.alloc,
                       sizeof(*drm_vma),

@@ -38,6 +38,8 @@
 
 #include "hwdef/rogue_hw_utils.h"
 #include "pvr_bo.h"
+
+#define PVR_BO_DBG(...) fprintf(stderr, "PVRDBG[bo]: " __VA_ARGS__)
 #include "pvr_debug.h"
 #include "pvr_device.h"
 #include "pvr_dump.h"
@@ -346,6 +348,7 @@ VkResult pvr_bo_alloc(struct pvr_device *device,
                       struct pvr_bo **const pvr_bo_out)
 {
    struct pvr_bo *pvr_bo;
+   const uint32_t ws_flags = pvr_bo_alloc_to_winsys_flags(flags);
    VkResult result;
 
    pvr_bo = pvr_bo_alloc_bo(device);
@@ -356,12 +359,16 @@ VkResult pvr_bo_alloc(struct pvr_device *device,
 
    pvr_bo->ref_count = 1;
 
+   PVR_BO_DBG("alloc size=0x%llx align=0x%llx flags=0x%llx\n",
+              (unsigned long long)size, (unsigned long long)alignment,
+              (unsigned long long)flags);
    result = device->ws->ops->buffer_create(device->ws,
                                            size,
                                            alignment,
                                            PVR_WINSYS_BO_TYPE_GPU,
-                                           pvr_bo_alloc_to_winsys_flags(flags),
+                                           ws_flags,
                                            &pvr_bo->bo);
+   PVR_BO_DBG("  buffer_create -> %d bo=%p\n", result, (void *)pvr_bo->bo);
    if (result != VK_SUCCESS)
       goto err_free_bo;
 
@@ -373,11 +380,15 @@ VkResult pvr_bo_alloc(struct pvr_device *device,
       VG(VALGRIND_MAKE_MEM_DEFINED(pvr_bo->bo->map, pvr_bo->bo->size));
    }
 
-   result = device->ws->ops->heap_alloc(heap, size, alignment, &pvr_bo->vma);
+   result =
+      device->ws->ops->heap_alloc(heap, size, alignment, ws_flags,
+                                  &pvr_bo->vma);
+   PVR_BO_DBG("  heap_alloc -> %d vma=%p\n", result, (void *)pvr_bo->vma);
    if (result != VK_SUCCESS)
       goto err_buffer_unmap;
 
    result = device->ws->ops->vma_map(pvr_bo->vma, pvr_bo->bo, 0, size, NULL);
+   PVR_BO_DBG("  vma_map -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_heap_free;
 

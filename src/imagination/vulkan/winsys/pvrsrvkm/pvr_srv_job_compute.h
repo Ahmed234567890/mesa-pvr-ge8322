@@ -36,7 +36,8 @@ struct vk_sync;
 struct pvr_srv_winsys_compute_ctx {
    struct pvr_winsys_compute_ctx base;
 
-   void *handle;
+   /* DDK 1.18 handles are 64-bit even for 32-bit clients. */
+   uint64_t handle;
 
    int timeline;
 };

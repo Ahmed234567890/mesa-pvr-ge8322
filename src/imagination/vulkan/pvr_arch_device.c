@@ -35,6 +35,8 @@
 #include "pvr_utrace.h"
 #include "util/os_misc.h"
 
+#define PVR_ARCH_DBG(...) fprintf(stderr, "PVRDBG[arch]: " __VA_ARGS__)
+
 #define PVR_GLOBAL_FREE_LIST_INITIAL_SIZE (2U * 1024U * 1024U)
 #define PVR_GLOBAL_FREE_LIST_MAX_SIZE (256U * 1024U * 1024U)
 #define PVR_GLOBAL_FREE_LIST_GROW_SIZE (1U * 1024U * 1024U)
@@ -699,23 +701,27 @@ static VkResult pvr_init_null_pages(struct pvr_device *device)
    /* TODO: make this read-only if we have a debug build so that we fault and
     * catch any writes.
     */
+   PVR_ARCH_DBG("null_pages: zero_bo size=0x%llx\n", (unsigned long long)size);
    result = pvr_bo_alloc(device,
                          device->heaps.general_heap,
                          size,
                          4,
                          0,
                          &device->null_state.zero_bo);
+   PVR_ARCH_DBG("null_pages: zero_bo -> %d\n", result);
 
    if (result != VK_SUCCESS)
       return result;
 
    /* Create a null page for writes. */
+   PVR_ARCH_DBG("null_pages: null_bo size=0x%llx\n", (unsigned long long)size);
    result = pvr_bo_alloc(device,
                          device->heaps.general_heap,
                          size,
                          4,
                          0,
                          &device->null_state.null_bo);
+   PVR_ARCH_DBG("null_pages: null_bo -> %d\n", result);
 
    if (result != VK_SUCCESS)
       goto err_free_zero_buffer;
@@ -787,6 +793,7 @@ VkResult PVR_PER_ARCH(create_device)(struct pvr_physical_device *pdevice,
                               pdevice->display_path, false,
                               pAllocator ? pAllocator : &instance->vk.alloc,
                               &ws);
+   PVR_ARCH_DBG("winsys_create -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_out;
 
@@ -816,6 +823,7 @@ VkResult PVR_PER_ARCH(create_device)(struct pvr_physical_device *pdevice,
                            &dispatch_table,
                            pCreateInfo,
                            pAllocator);
+   PVR_ARCH_DBG("vk_device_init -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_free_device;
 
@@ -835,6 +843,7 @@ VkResult PVR_PER_ARCH(create_device)(struct pvr_physical_device *pdevice,
    ws->ops->get_heaps_info(ws, &device->heaps);
 
    result = pvr_bo_store_create(device);
+   PVR_ARCH_DBG("bo_store_create -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_vk_device_finish;
 
@@ -867,7 +876,9 @@ VkResult PVR_PER_ARCH(create_device)(struct pvr_physical_device *pdevice,
    /* Call as early as possible so we're allocated as low an address as
     * possible for the zero page.
     */
+   PVR_ARCH_DBG("init_null_pages start\n");
    result = pvr_init_null_pages(device);
+   PVR_ARCH_DBG("init_null_pages -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_dec_device_count;
 
@@ -878,44 +889,54 @@ VkResult PVR_PER_ARCH(create_device)(struct pvr_physical_device *pdevice,
                                  PVR_GLOBAL_FREE_LIST_GROW_THRESHOLD,
                                  NULL /* parent_free_list */,
                                  &device->global_free_list);
+   PVR_ARCH_DBG("free_list_create -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_pvr_finish_null_pages;
 
    result = pvr_device_init_nop_program(device);
+   PVR_ARCH_DBG("init_nop_program -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_pvr_free_list_destroy;
 
    result = pvr_device_init_compute_fence_program(device);
+   PVR_ARCH_DBG("init_compute_fence_program -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_pvr_free_nop_program;
 
    result = pvr_device_init_compute_empty_program(device);
+   PVR_ARCH_DBG("init_compute_empty_program -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_pvr_free_compute_fence;
 
    result = pvr_device_init_view_index_init_programs(device);
+   PVR_ARCH_DBG("init_view_index_programs -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_pvr_free_compute_empty;
 
    result = pvr_arch_device_create_compute_query_programs(device);
+   PVR_ARCH_DBG("compute_query_programs -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_pvr_free_view_index;
 
    result = pvr_device_init_compute_idfwdf_state(device);
+   PVR_ARCH_DBG("compute_idfwdf_state -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_pvr_destroy_compute_query_programs;
 
    result = pvr_device_init_graphics_static_clear_state(device);
+   PVR_ARCH_DBG("graphics_static_clear_state -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_pvr_finish_compute_idfwdf;
 
    result = pvr_arch_device_init_spm_load_state(device);
+   PVR_ARCH_DBG("init_spm_load_state -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_pvr_finish_graphics_static_clear_state;
 
    pvr_device_init_tile_buffer_state(device);
 
    result = pvr_arch_queues_create(device, pCreateInfo);
+   PVR_ARCH_DBG("arch_queues_create -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_pvr_finish_tile_buffer_state;
 
@@ -924,15 +945,18 @@ VkResult PVR_PER_ARCH(create_device)(struct pvr_physical_device *pdevice,
    pvr_spm_init_scratch_buffer_store(device);
 
    result = pvr_init_robustness_buffer(device);
+   PVR_ARCH_DBG("init_robustness_buffer -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_pvr_spm_finish_scratch_buffer_store;
 
    result = pvr_arch_border_color_table_init(device);
+   PVR_ARCH_DBG("border_color_table_init -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_pvr_robustness_buffer_finish;
 
    /* Render target state for geometry-only kicks outside a render pass. */
    result = pvr_device_dummy_rt_init(device);
+   PVR_ARCH_DBG("dummy_rt_init -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_pvr_border_color_table_finish;
 
@@ -955,6 +979,7 @@ VkResult PVR_PER_ARCH(create_device)(struct pvr_physical_device *pdevice,
 
    *pDevice = pvr_device_to_handle(device);
 
+   PVR_ARCH_DBG("create_device success\n");
    return VK_SUCCESS;
 
 err_pvr_border_color_table_finish:

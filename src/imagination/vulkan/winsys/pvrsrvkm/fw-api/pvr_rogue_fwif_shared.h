@@ -35,7 +35,12 @@
 #define ROGUE_FWIF_NUM_RTDATA_FREELISTS 2U
 #define ROGUE_NUM_GEOM_CORES 1U
 
-#define ROGUE_NUM_GEOM_CORES_SIZE 2U
+/* Local GE8322/DDK 1.18 adaptation: PVRSRVRGXCreateRenderContextKM rejects
+ * static render-context state larger than one rogue_fwif_ta_regs_cswitch
+ * (184 bytes). The vendor kernel was built with a single geometry core, so
+ * only one entry may be passed.
+ */
+#define ROGUE_NUM_GEOM_CORES_SIZE 1U
 
 /**
  * Maximum number of UFOs in a CCB command.

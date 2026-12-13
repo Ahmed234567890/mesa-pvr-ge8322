@@ -952,6 +952,7 @@ static VkResult pvr_load_op_pds_data_create_and_upload(
    const struct pvr_device_info *dev_info = &device->pdevice->dev_info;
    struct pvr_pds_pixel_shader_sa_program program = { 0 };
    uint32_t staging_buffer_size;
+   void *staging_buffer_raw;
    uint32_t *staging_buffer;
    VkResult result;
 
@@ -974,12 +975,19 @@ static VkResult pvr_load_op_pds_data_create_and_upload(
 
    staging_buffer_size = PVR_DW_TO_BYTES(program.data_size);
 
-   staging_buffer = vk_alloc(&cmd_buffer->vk.pool->alloc,
-                             staging_buffer_size,
-                             8,
-                             VK_SYSTEM_ALLOCATION_SCOPE_COMMAND);
-   if (!staging_buffer)
+   /* PDS generators require 16-byte aligned buffers. The default Vulkan
+    * allocator only guarantees alignof(max_align_t), which is 8 on 32-bit
+    * ARM, so over-allocate and align the pointer manually.
+    */
+   staging_buffer_raw = vk_alloc(&cmd_buffer->vk.pool->alloc,
+                                 staging_buffer_size + 16U,
+                                 8,
+                                 VK_SYSTEM_ALLOCATION_SCOPE_COMMAND);
+   if (!staging_buffer_raw)
       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+
+   staging_buffer =
+      (uint32_t *)(((uintptr_t)staging_buffer_raw + 15U) & ~(uintptr_t)15U);
 
    pvr_pds_generate_pixel_shader_sa_texture_state_data(&program,
                                                        staging_buffer,
@@ -991,11 +999,11 @@ static VkResult pvr_load_op_pds_data_create_and_upload(
                                            1,
                                            pds_upload_out);
    if (result != VK_SUCCESS) {
-      vk_free(&cmd_buffer->vk.pool->alloc, staging_buffer);
+      vk_free(&cmd_buffer->vk.pool->alloc, staging_buffer_raw);
       return result;
    }
 
-   vk_free(&cmd_buffer->vk.pool->alloc, staging_buffer);
+   vk_free(&cmd_buffer->vk.pool->alloc, staging_buffer_raw);
 
    return VK_SUCCESS;
 }

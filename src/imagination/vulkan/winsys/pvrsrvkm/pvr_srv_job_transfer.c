@@ -74,6 +74,8 @@ VkResult pvr_srv_winsys_transfer_ctx_create(
       return vk_error(NULL, VK_ERROR_OUT_OF_HOST_MEMORY);
 
    result = pvr_srv_create_timeline(ws->render_fd, &srv_ctx->timeline_3d);
+   fprintf(stderr, "PVRDBG[srv]: transfer_ctx: create_timeline -> %d fd=%d\n",
+           result, result == VK_SUCCESS ? srv_ctx->timeline_3d : -1);
    if (result != VK_SUCCESS)
       goto err_free_srv_ctx;
 
@@ -92,6 +94,9 @@ VkResult pvr_srv_winsys_transfer_ctx_create(
       NULL,
       NULL,
       &srv_ctx->handle);
+   fprintf(stderr, "PVRDBG[srv]: transfer_ctx: RGXCreateTransferContext -> %d "
+           "handle=0x%llx\n", result,
+           (unsigned long long)srv_ctx->handle);
    if (result != VK_SUCCESS)
       goto err_close_timeline;
 

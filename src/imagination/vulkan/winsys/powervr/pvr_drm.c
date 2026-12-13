@@ -383,6 +383,11 @@ static void pvr_drm_winsys_get_heaps_info(struct pvr_winsys *ws,
    heaps->usc_heap = &drm_ws->usc_heap.base;
    heaps->vis_test_heap = &drm_ws->vis_test_heap.base;
 
+   /* The DRM kernel driver allocates the PM free list itself; no user-space
+    * PM meta protected heap is exposed.
+    */
+   heaps->pm_meta_heap = NULL;
+
    if (drm_ws->rgn_hdr_heap_present)
       heaps->rgn_hdr_heap = &drm_ws->rgn_hdr_heap.base;
    else

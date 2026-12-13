@@ -49,6 +49,7 @@
 #define PVR_SRV_TRANSFER_3D_HEAP_IDENT "TQ3DParameters"
 #define PVR_SRV_USCCODE_HEAP_IDENT "USC Code"
 #define PVR_SRV_VISIBILITY_TEST_HEAP_IDENT "Visibility Test"
+#define PVR_SRV_PM_META_PROTECTED_HEAP_IDENT "PM Meta Protected"
 
 #define FWIF_PDS_HEAP_TOTAL_BYTES 4096
 #define FWIF_PDS_HEAP_VDM_SYNC_OFFSET_BYTES 0
@@ -88,6 +89,8 @@ struct pvr_srv_winsys {
    /* Optional heaps */
    bool rgn_hdr_heap_present;
    struct pvr_srv_winsys_heap rgn_hdr_heap;
+   bool pm_meta_heap_present;
+   struct pvr_srv_winsys_heap pm_meta_heap;
 
    /* vma's for carveout memory regions */
    struct pvr_winsys_vma *pds_vma;

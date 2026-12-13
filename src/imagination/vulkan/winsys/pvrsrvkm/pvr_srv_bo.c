@@ -26,12 +26,15 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <sys/mman.h>
 #include <xf86drm.h>
 
 #include "pvr_macros.h"
 #include "pvr_srv.h"
 #include "pvr_srv_bo.h"
+
+#define PVR_BO_DBG(...) fprintf(stderr, "PVRDBG[bo]: " __VA_ARGS__)
 #include "pvr_srv_bridge.h"
 #include "pvr_types.h"
 #include "pvr_winsys_helper.h"
@@ -382,6 +385,16 @@ VkResult pvr_srv_heap_alloc_carveout(struct pvr_winsys_heap *heap,
       goto err_out;
    }
 
+   PVR_BO_DBG("carveout: addr=0x%llx size=0x%llx align=0x%llx base=0x%llx "
+              "carveout_addr=0x%llx carveout_size=0x%llx page=0x%llx\n",
+              (unsigned long long)carveout_dev_addr.addr,
+              (unsigned long long)size,
+              (unsigned long long)alignment,
+              (unsigned long long)heap->base_addr.addr,
+              (unsigned long long)heap->static_data_carveout_addr.addr,
+              (unsigned long long)heap->static_data_carveout_size,
+              (unsigned long long)ws->page_size);
+
    /* Just check address is correct and aligned, locking is not required as
     * user is responsible to provide a distinct address.
     */
@@ -389,6 +402,7 @@ VkResult pvr_srv_heap_alloc_carveout(struct pvr_winsys_heap *heap,
        carveout_dev_addr.addr + size >
           heap->base_addr.addr + heap->static_data_carveout_size ||
        carveout_dev_addr.addr & ((ws->page_size) - 1)) {
+      PVR_BO_DBG("carveout: bounds check failed\n");
       result = vk_error(NULL, VK_ERROR_INITIALIZATION_FAILED);
       goto err_vk_free_srv_vma;
    }
@@ -399,11 +413,14 @@ VkResult pvr_srv_heap_alloc_carveout(struct pvr_winsys_heap *heap,
                                      carveout_dev_addr,
                                      size,
                                      &srv_vma->reservation);
+   PVR_BO_DBG("carveout: reserve_addr -> %d reservation=0x%llx\n", result,
+              (unsigned long long)(uintptr_t)srv_vma->reservation);
    if (result != VK_SUCCESS)
       goto err_vk_free_srv_vma;
 
    srv_vma->base.dev_addr = carveout_dev_addr;
    srv_vma->base.bo = NULL;
+   srv_vma->is_reservation2 = false;
    srv_vma->base.heap = heap;
    srv_vma->base.size = size;
 
@@ -423,6 +440,7 @@ err_out:
 VkResult pvr_srv_winsys_heap_alloc(struct pvr_winsys_heap *heap,
                                    uint64_t size,
                                    uint64_t alignment,
+                                   uint32_t ws_flags,
                                    struct pvr_winsys_vma **const vma_out)
 {
    struct pvr_srv_winsys_heap *const srv_heap = to_pvr_srv_winsys_heap(heap);
@@ -443,12 +461,42 @@ VkResult pvr_srv_winsys_heap_alloc(struct pvr_winsys_heap *heap,
    if (result != VK_SUCCESS)
       goto err_pvr_srv_free_vma;
 
-   /* Reserve the virtual range in the MMU and create a mapping structure. */
-   result = pvr_srv_int_reserve_addr(srv_ws->base.render_fd,
-                                     srv_heap->server_heap,
-                                     srv_vma->base.dev_addr,
-                                     srv_vma->base.size,
-                                     &srv_vma->reservation);
+   /* Reserve the virtual range in the MMU and create a mapping structure.
+    *
+    * Buffers which carry PM_FW_PROTECT cannot be mapped with the
+    * DevmemXInt* API (it rejects the device-flag bits). DDK 1.18 also
+    * requires a DEVMEMINT_RESERVATION2 for RGXCreateFreeList2(), so use the
+    * DevmemInt*2 reservation path for those buffers.
+    */
+   if (ws_flags & PVR_WINSYS_BO_FLAG_PM_FW_PROTECT) {
+      /* The reservation must carry the same device-flag bits as the PMR:
+       * DevmemIntMapPMR2() rejects a mismatch, and RGXCreateFreeList2()
+       * requires the PMR to be PMMETA_PROTECT. The free-list BO is therefore
+       * allocated from the PM Meta Protected heap, the only user-visible heap
+       * whose base address RGXValidateAddressPermissions() accepts for
+       * PM_FW_PROTECT reservations.
+       */
+      const uint64_t flags =
+         PVR_SRV_MEMALLOCFLAG_GPU_READABLE |
+         PVR_SRV_MEMALLOCFLAG_GPU_WRITEABLE |
+         PVR_SRV_MEMALLOCFLAG_GPU_UNCACHED |
+         PVR_SRV_MEMALLOCFLAG_DEVICE_FLAG(PM_FW_PROTECT);
+
+      result = pvr_srv_int_reserve_addr2(srv_ws->base.render_fd,
+                                         srv_heap->server_heap,
+                                         srv_vma->base.dev_addr,
+                                         srv_vma->base.size,
+                                         flags,
+                                         &srv_vma->reservation);
+      srv_vma->is_reservation2 = true;
+   } else {
+      result = pvr_srv_int_reserve_addr(srv_ws->base.render_fd,
+                                        srv_heap->server_heap,
+                                        srv_vma->base.dev_addr,
+                                        srv_vma->base.size,
+                                        &srv_vma->reservation);
+      srv_vma->is_reservation2 = false;
+   }
    if (result != VK_SUCCESS)
       goto err_pvr_srv_free_allocation;
 
@@ -475,7 +523,12 @@ void pvr_srv_winsys_heap_free(struct pvr_winsys_vma *vma)
    assert(!vma->bo);
 
    /* Remove mapping handle and underlying reservation. */
-   pvr_srv_int_unreserve_addr(srv_ws->base.render_fd, srv_vma->reservation);
+   if (srv_vma->is_reservation2)
+      pvr_srv_int_unreserve_addr2(srv_ws->base.render_fd,
+                                  srv_vma->reservation);
+   else
+      pvr_srv_int_unreserve_addr(srv_ws->base.render_fd,
+                                 srv_vma->reservation);
 
    /* Check if we are dealing with carveout address range. */
    if (vma->dev_addr.addr <
@@ -504,8 +557,17 @@ VkResult pvr_srv_winsys_vma_map(struct pvr_winsys_vma *vma,
    struct pvr_srv_winsys_vma *srv_vma = to_pvr_srv_winsys_vma(vma);
    struct pvr_srv_winsys_bo *srv_bo = to_pvr_srv_winsys_bo(bo);
    struct pvr_srv_winsys *srv_ws = to_pvr_srv_winsys(bo->ws);
+   /* Local GE8322 vendor-DDK 1.18 port: DevmemXIntMapPages() rejects the
+    * GPU cache-mode bits in the mapping flags with PVRSRV_ERROR_INVALID_FLAGS.
+    * The cache mode is a property of the PMR (set at buffer_create time), so
+    * only the read/write permission bits are meaningful here.
+    */
    const uint64_t srv_flags = srv_bo->flags &
-                              PVR_SRV_MEMALLOCFLAGS_VIRTUAL_MASK;
+                              (PVR_SRV_MEMALLOCFLAG_GPU_READ_PERMITTED |
+                               PVR_SRV_MEMALLOCFLAG_GPU_WRITE_PERMITTED |
+                               PVR_SRV_MEMALLOCFLAG_GPU_READABLE |
+                               PVR_SRV_MEMALLOCFLAG_GPU_WRITEABLE |
+                               PVR_SRV_MEMALLOCFLAG_GPU_CACHE_MODE_MASK);
    const uint32_t virt_offset = offset & (vma->heap->page_size - 1);
    const uint64_t aligned_virt_size =
       ALIGN_POT(virt_offset + size, vma->heap->page_size);
@@ -514,7 +576,24 @@ VkResult pvr_srv_winsys_vma_map(struct pvr_winsys_vma *vma,
    /* Address should not be mapped already */
    assert(!vma->bo);
 
-   if (srv_bo->is_display_buffer) {
+   if (srv_vma->is_reservation2) {
+      struct pvr_srv_winsys_heap *srv_heap = to_pvr_srv_winsys_heap(vma->heap);
+
+      /* DEVMEMINT_RESERVATION2 mappings always cover the whole PMR. */
+      if (offset != 0 || vma->size != bo->size) {
+         PVR_BO_DBG("reservation2: unsupported partial map offset=0x%llx "
+                    "size=0x%llx vma_size=0x%llx bo_size=0x%llx\n",
+                    (unsigned long long)offset, (unsigned long long)size,
+                    (unsigned long long)vma->size,
+                    (unsigned long long)bo->size);
+         return vk_error(NULL, VK_ERROR_MEMORY_MAP_FAILED);
+      }
+
+      result = pvr_srv_int_map_pmr2(srv_ws->base.render_fd,
+                                    srv_heap->server_heap,
+                                    srv_bo->pmr,
+                                    srv_vma->reservation);
+   } else if (srv_bo->is_display_buffer) {
       struct pvr_srv_winsys_heap *srv_heap = to_pvr_srv_winsys_heap(vma->heap);
 
       /* In case of display buffers, we only support to map whole PMR */
@@ -549,8 +628,9 @@ VkResult pvr_srv_winsys_vma_map(struct pvr_winsys_vma *vma,
                                      srv_bo->pmr,
                                      phys_page_count,
                                      phys_page_offset,
-                                     srv_flags,
-                                     vma->dev_addr);
+                                     (uint32_t)((offset - virt_offset) >>
+                                                srv_ws->base.log2_page_size),
+                                     srv_flags);
    }
 
    if (result != VK_SUCCESS)
@@ -579,14 +659,20 @@ void pvr_srv_winsys_vma_unmap(struct pvr_winsys_vma *vma)
 
    srv_bo = to_pvr_srv_winsys_bo(vma->bo);
 
-   if (srv_bo->is_display_buffer) {
+   if (srv_vma->is_reservation2) {
+      /* Unmap the whole PMR through the reservation2 path. */
+      pvr_srv_int_unmap_pmr2(srv_ws->base.render_fd, srv_vma->reservation);
+   } else if (srv_bo->is_display_buffer) {
       /* Unmap the requested pmr */
       pvr_srv_int_unmap_pmr(srv_ws->base.render_fd, srv_vma->mapping);
    } else {
       /* Unmap requested pages */
       pvr_srv_int_unmap_pages(srv_ws->base.render_fd,
                               srv_vma->reservation,
-                              vma->dev_addr,
+                              (uint32_t)((vma->bo_offset -
+                                          (vma->bo_offset &
+                                           (srv_ws->base.page_size - 1))) >>
+                                         srv_ws->base.log2_page_size),
                               vma->mapped_size >> srv_ws->base.log2_page_size);
    }
 

@@ -24,6 +24,7 @@
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <vulkan/vulkan.h>
 #include <xf86drm.h>
 
@@ -37,6 +38,8 @@
 #include "pvr_ycbcr.h"
 #include "util/u_atomic.h"
 #include "vk_log.h"
+
+#define PVR_HELPER_DBG(...) fprintf(stderr, "PVRDBG[helper]: " __VA_ARGS__)
 
 VkResult pvr_winsys_helper_display_buffer_create(struct pvr_winsys *const ws,
                                                  uint64_t size,
@@ -158,20 +161,26 @@ pvr_buffer_create_and_map(struct pvr_winsys *const ws,
     */
    assert(dev_addr.addr);
 
+   PVR_HELPER_DBG("create_and_map heap=%p addr=0x%llx size=0x%llx align=0x%llx\n",
+                  (void *)heap, (unsigned long long)dev_addr.addr,
+                  (unsigned long long)size, (unsigned long long)alignment);
    result = ws->ops->buffer_create(ws,
                                    size,
                                    alignment,
                                    PVR_WINSYS_BO_TYPE_GPU,
                                    PVR_WINSYS_BO_FLAG_CPU_ACCESS,
                                    &bo);
+   PVR_HELPER_DBG("  buffer_create -> %d bo=%p\n", result, (void *)bo);
    if (result != VK_SUCCESS)
       goto err_out;
 
    result = heap_alloc_carveout(heap, dev_addr, size, alignment, &vma);
+   PVR_HELPER_DBG("  heap_alloc_carveout -> %d vma=%p\n", result, (void *)vma);
    if (result != VK_SUCCESS)
       goto err_pvr_winsys_buffer_destroy;
 
    result = ws->ops->vma_map(vma, bo, 0, size, NULL);
+   PVR_HELPER_DBG("  vma_map -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_pvr_winsys_heap_free;
 

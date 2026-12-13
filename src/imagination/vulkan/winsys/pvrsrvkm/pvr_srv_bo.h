@@ -132,6 +132,11 @@ struct pvr_srv_winsys_vma {
    struct pvr_winsys_vma base;
    void *reservation;
 
+   /* Reservation was created with DevmemIntReserveRange2() and must be
+    * mapped/unmapped/reserved through the DEVMEMINT*2 bridge calls.
+    */
+   bool is_reservation2;
+
    /* Required when mapping whole PMR, used for display buffers mapping. */
    void *mapping;
 };
@@ -166,6 +171,7 @@ VkResult pvr_srv_heap_alloc_carveout(struct pvr_winsys_heap *heap,
 VkResult pvr_srv_winsys_heap_alloc(struct pvr_winsys_heap *heap,
                                    uint64_t size,
                                    uint64_t alignment,
+                                   uint32_t ws_flags,
                                    struct pvr_winsys_vma **vma_out);
 void pvr_srv_winsys_heap_free(struct pvr_winsys_vma *vma);
 

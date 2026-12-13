@@ -535,6 +535,7 @@ VkResult pvr_arch_pds_unitex_state_program_create_and_upload(
       .num_uniform_dma_kicks = uniform_kicks,
    };
    uint32_t staging_buffer_size;
+   void *staging_buffer_raw;
    uint32_t *staging_buffer;
    VkResult result;
 
@@ -542,13 +543,21 @@ VkResult pvr_arch_pds_unitex_state_program_create_and_upload(
 
    staging_buffer_size = PVR_DW_TO_BYTES(program.code_size);
 
-   staging_buffer = vk_alloc2(&device->vk.alloc,
-                              allocator,
-                              staging_buffer_size,
-                              8U,
-                              VK_SYSTEM_ALLOCATION_SCOPE_COMMAND);
-   if (!staging_buffer)
+   /* pvr_pds_generate_pixel_shader_sa_code_segment() requires 16-byte
+    * alignment for the PDS address fields it writes. The default Vulkan
+    * allocator only guarantees alignof(max_align_t), which is 8 on 32-bit
+    * ARM, so over-allocate and align the pointer manually.
+    */
+   staging_buffer_raw = vk_alloc2(&device->vk.alloc,
+                                  allocator,
+                                  staging_buffer_size + 16U,
+                                  8U,
+                                  VK_SYSTEM_ALLOCATION_SCOPE_COMMAND);
+   if (!staging_buffer_raw)
       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+
+   staging_buffer =
+      (uint32_t *)(((uintptr_t)staging_buffer_raw + 15U) & ~(uintptr_t)15U);
 
    pvr_pds_generate_pixel_shader_sa_code_segment(&program, staging_buffer);
 
@@ -563,11 +572,11 @@ VkResult pvr_arch_pds_unitex_state_program_create_and_upload(
                                16U,
                                pds_upload_out);
    if (result != VK_SUCCESS) {
-      vk_free2(&device->vk.alloc, allocator, staging_buffer);
+      vk_free2(&device->vk.alloc, allocator, staging_buffer_raw);
       return result;
    }
 
-   vk_free2(&device->vk.alloc, allocator, staging_buffer);
+   vk_free2(&device->vk.alloc, allocator, staging_buffer_raw);
 
    return VK_SUCCESS;
 }

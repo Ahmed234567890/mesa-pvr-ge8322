@@ -60,9 +60,15 @@
 struct pvr_srv_winsys_free_list {
    struct pvr_winsys_free_list base;
 
-   void *handle;
+   /* DDK 1.18 handles are 64-bit even for 32-bit clients. */
+   uint64_t handle;
 
    struct pvr_srv_winsys_free_list *parent;
+
+   /* Maximum size of the free list in pages. The kernel uses this to
+    * calculate the MList size required by RGXCreateHWRTDataSet2().
+    */
+   uint32_t max_num_pages;
 };
 
 #define to_pvr_srv_winsys_free_list(free_list) \
@@ -71,8 +77,16 @@ struct pvr_srv_winsys_free_list {
 struct pvr_srv_winsys_rt_dataset {
    struct pvr_winsys_rt_dataset base;
 
+   /* PMR-backed type-42 reservation passed to RGXCreateHWRTDataSet2(). The
+    * kernel keeps references to both the reservation and the PMR until the
+    * HWRT datasets are destroyed, and it needs the reservation to remain
+    * mapped so that UnrefAndReleaseCriticalBuffer() can find the PMR.
+    */
+   struct pvr_winsys_bo *hwrt_resv_bo;
+   struct pvr_winsys_vma *hwrt_resv_vma;
+
    struct {
-      void *handle;
+      uint64_t handle;
       struct pvr_srv_sync_prim *sync_prim;
    } rt_datas[ROGUE_FWIF_NUM_RTDATAS];
 };
@@ -84,7 +98,7 @@ struct pvr_srv_winsys_render_ctx {
    struct pvr_winsys_render_ctx base;
 
    /* Handle to kernel context. */
-   void *handle;
+   uint64_t handle;
 
    int timeline_geom;
    int timeline_frag;
@@ -104,10 +118,10 @@ VkResult pvr_srv_winsys_free_list_create(
    struct pvr_winsys_free_list **const free_list_out)
 {
    struct pvr_srv_winsys *srv_ws = to_pvr_srv_winsys(ws);
-   struct pvr_srv_winsys_bo *srv_free_list_bo =
-      to_pvr_srv_winsys_bo(free_list_vma->bo);
+   struct pvr_srv_winsys_vma *srv_free_list_vma =
+      to_pvr_srv_winsys_vma(free_list_vma);
    struct pvr_srv_winsys_free_list *srv_free_list;
-   void *parent_handle;
+   uint64_t parent_handle;
    VkResult result;
 
    srv_free_list = vk_zalloc(ws->alloc,
@@ -122,29 +136,38 @@ VkResult pvr_srv_winsys_free_list_create(
       parent_handle = srv_free_list->parent->handle;
    } else {
       srv_free_list->parent = NULL;
-      parent_handle = NULL;
+      parent_handle = 0;
    }
 
-   result = pvr_srv_rgx_create_free_list(ws->render_fd,
-                                         srv_ws->server_memctx_data,
-                                         max_num_pages,
-                                         initial_num_pages,
-                                         grow_num_pages,
-                                         grow_threshold,
-                                         parent_handle,
+   /* DDK 1.18 stubs RGXCreateFreeList (func 6); use RGXCreateFreeList2
+    * (func 15) with the DEVMEMINT_RESERVATION2 created for the free-list BO.
+    */
+   result = pvr_srv_rgx_create_free_list2(ws->render_fd,
+                                          srv_ws->server_memctx_data,
+                                          max_num_pages,
+                                          initial_num_pages,
+                                          grow_num_pages,
+                                          grow_threshold,
+                                          parent_handle,
 #if MESA_DEBUG
-                                         PVR_SRV_TRUE /* free_list_check */,
+                                          PVR_SRV_TRUE /* free_list_check */,
 #else
-                                         PVR_SRV_FALSE /* free_list_check */,
+                                          PVR_SRV_FALSE /* free_list_check */,
 #endif
-                                         free_list_vma->dev_addr,
-                                         srv_free_list_bo->pmr,
-                                         0 /* pmr_offset */,
-                                         &srv_free_list->handle);
+                                          srv_free_list_vma->reservation,
+                                          &srv_free_list->handle);
    if (result != VK_SUCCESS)
       goto err_vk_free_srv_free_list;
 
+   fprintf(stderr,
+           "PVRDBG[srv]: free_list handle=0x%llx parent=0x%llx res=0x%llx\n",
+           (unsigned long long)srv_free_list->handle,
+           (unsigned long long)parent_handle,
+           (unsigned long long)(uintptr_t)srv_free_list_vma->reservation);
+   fflush(stderr);
+
    srv_free_list->base.ws = ws;
+   srv_free_list->max_num_pages = max_num_pages;
 
    *free_list_out = &srv_free_list->base;
 
@@ -181,6 +204,18 @@ void pvr_srv_render_target_dataset_destroy(
                                           srv_rt_dataset->rt_datas[i].handle);
       }
    }
+
+   /* The kernel releases its reservation/PMR references when the HWRT
+    * datasets are destroyed. Only then can the temporary reservation be
+    * unmapped and released.
+    */
+   if (srv_rt_dataset->hwrt_resv_vma) {
+      srv_ws->base.ops->vma_unmap(srv_rt_dataset->hwrt_resv_vma);
+      srv_ws->base.ops->heap_free(srv_rt_dataset->hwrt_resv_vma);
+   }
+
+   if (srv_rt_dataset->hwrt_resv_bo)
+      srv_ws->base.ops->buffer_destroy(srv_rt_dataset->hwrt_resv_bo);
 
    vk_free(srv_ws->base.alloc, srv_rt_dataset);
 }

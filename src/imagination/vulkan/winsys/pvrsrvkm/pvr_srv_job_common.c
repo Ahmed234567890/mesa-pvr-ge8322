@@ -35,31 +35,29 @@
 
 VkResult pvr_srv_create_timeline(int render_fd, int *const fd_out)
 {
-   const char *render_path;
-   VkResult result;
+   /* The vendor pvrsrvkm kernel implements the sync module on a separate
+    * /dev/pvr_sync char device. Initialising SYNC on a render-node fd can make
+    * a subsequent SRVCORE_CONNECT fail with EFAULT, and the DRM sync ioctls are
+    * only handled by the sync device.
+    */
+   const char *sync_path = "/dev/pvr_sync";
    int fd;
 
-   render_path = drmGetRenderDeviceNameFromFd(render_fd);
-   if (!render_path) {
-      return vk_errorf(NULL,
-                       VK_ERROR_UNKNOWN,
-                       "Could not get render path from fd.");
-   }
+   (void)render_fd;
 
-   fd = open(render_path, O_CLOEXEC | O_RDWR);
-   drmFree((void *)render_path);
+   fd = open(sync_path, O_CLOEXEC | O_RDWR);
    if (fd == -1) {
       return vk_errorf(NULL,
                        VK_ERROR_UNKNOWN,
-                       "Could not create timeline fd, errno: %s",
+                       "Could not open %s, errno: %s",
+                       sync_path,
                        strerror(errno));
    }
 
-   result = pvr_srv_init_module(fd, PVR_SRVKM_MODULE_TYPE_SYNC);
-   if (result != VK_SUCCESS) {
-      close(fd);
-      return result;
-   }
+   /* /dev/pvr_sync is a misc device, not a DRM render node: there is no
+    * DRM_IOCTL_SRVKM_INIT on it. Opening it creates the sync private data
+    * that the misc ioctls operate on.
+    */
 
    *fd_out = fd;
 

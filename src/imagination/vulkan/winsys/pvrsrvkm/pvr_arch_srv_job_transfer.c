@@ -204,7 +204,7 @@ VkResult PVR_PER_ARCH(srv_winsys_transfer_submit)(
 
    do {
       result = pvr_srv_rgx_submit_transfer2(srv_ws->base.render_fd,
-                                            srv_ctx->handle,
+                                            (void *)(uintptr_t)srv_ctx->handle,
                                             submit_info->cmd_count,
                                             client_update_count,
                                             update_ufo_syc_prims,

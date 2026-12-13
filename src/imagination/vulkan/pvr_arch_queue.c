@@ -118,6 +118,7 @@ static VkResult pvr_queue_init(struct pvr_device *device,
       device,
       pvr_winsys_from_vk_queue_priority(global_priority),
       &transfer_ctx);
+   fprintf(stderr, "PVRDBG[arch]: transfer_ctx_create -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_vk_queue_finish;
 
@@ -125,6 +126,7 @@ static VkResult pvr_queue_init(struct pvr_device *device,
       device,
       pvr_winsys_from_vk_queue_priority(global_priority),
       &compute_ctx);
+   fprintf(stderr, "PVRDBG[arch]: compute_ctx_create -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_transfer_ctx_destroy;
 
@@ -132,6 +134,7 @@ static VkResult pvr_queue_init(struct pvr_device *device,
       device,
       pvr_winsys_from_vk_queue_priority(global_priority),
       &query_ctx);
+   fprintf(stderr, "PVRDBG[arch]: query_ctx_create -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_compute_ctx_destroy;
 
@@ -139,6 +142,7 @@ static VkResult pvr_queue_init(struct pvr_device *device,
       device,
       pvr_winsys_from_vk_queue_priority(global_priority),
       &gfx_ctx);
+   fprintf(stderr, "PVRDBG[arch]: render_ctx_create -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_query_ctx_destroy;
 
