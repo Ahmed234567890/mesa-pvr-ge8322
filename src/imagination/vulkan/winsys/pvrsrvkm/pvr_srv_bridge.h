@@ -897,27 +897,27 @@ struct pvr_srv_rgx_destroy_render_context_ret {
  */
 struct pvr_srv_rgx_kick_ta3d2_cmd {
    uint64_t deadline;                          /* 0x000 */
-   void *hw_rt_dataset;                        /* 0x008 */
-   void *msaa_scratch_buffer;                  /* 0x010 */
-   void *pr_fence_ufo_sync_prim_block;         /* 0x018 */
-   void *render_ctx;                           /* 0x020 */
-   void *zs_buffer;                            /* 0x028 */
-   uint32_t *client_3d_update_sync_offset;     /* 0x030 */
-   uint32_t *client_3d_update_value;           /* 0x038 */
-   uint32_t *client_ta_fence_sync_offset;      /* 0x040 */
-   uint32_t *client_ta_fence_value;            /* 0x048 */
-   uint32_t *client_ta_update_sync_offset;     /* 0x050 */
-   uint32_t *client_ta_update_value;           /* 0x058 */
-   uint32_t *sync_pmr_flags;                   /* 0x060 */
-   uint8_t *cmd_3d;                            /* 0x068 */
-   uint8_t *cmd_3d_pr;                         /* 0x070 */
-   uint8_t *cmd_ta;                            /* 0x078 */
-   char *update_fence_name;                    /* 0x080 */
-   char *update_fence_name_3d;                 /* 0x088 */
-   void **client_3d_update_sync_prim_block;    /* 0x090 */
-   void **client_ta_fence_sync_prim_block;     /* 0x098 */
-   void **client_ta_update_sync_prim_block;    /* 0x0A0 */
-   void **sync_pmrs;                           /* 0x0A8 */
+   uint64_t hw_rt_dataset;                        /* 0x008 */
+   uint64_t msaa_scratch_buffer;                  /* 0x010 */
+   uint64_t pr_fence_ufo_sync_prim_block;         /* 0x018 */
+   uint64_t render_ctx;                           /* 0x020 */
+   uint64_t zs_buffer;                            /* 0x028 */
+   uint64_t client_3d_update_sync_offset;     /* 0x030 */
+   uint64_t client_3d_update_value;           /* 0x038 */
+   uint64_t client_ta_fence_sync_offset;      /* 0x040 */
+   uint64_t client_ta_fence_value;            /* 0x048 */
+   uint64_t client_ta_update_sync_offset;     /* 0x050 */
+   uint64_t client_ta_update_value;           /* 0x058 */
+   uint64_t sync_pmr_flags;                   /* 0x060 */
+   uint64_t cmd_3d;                            /* 0x068 */
+   uint64_t cmd_3d_pr;                         /* 0x070 */
+   uint64_t cmd_ta;                            /* 0x078 */
+   uint64_t update_fence_name;                    /* 0x080 */
+   uint64_t update_fence_name_3d;                 /* 0x088 */
+   uint64_t client_3d_update_sync_prim_block;    /* 0x090 */
+   uint64_t client_ta_fence_sync_prim_block;     /* 0x098 */
+   uint64_t client_ta_update_sync_prim_block;    /* 0x0A0 */
+   uint64_t sync_pmrs;                           /* 0x0A8 */
    int32_t check_fence;                        /* 0x0B0 */
    int32_t check_fence_3d;                     /* 0x0B4 */
    int32_t update_timeline;                    /* 0x0B8 */
