@@ -566,7 +566,7 @@ struct pvr_srv_phys_mem_import_dmabuf_cmd {
 struct pvr_srv_phys_mem_import_dmabuf_ret {
    uint64_t align;
    uint64_t size;
-   void *pmr;
+   uint64_t pmr;
    enum pvr_srv_error error;
 } PACKED;
 
@@ -575,7 +575,7 @@ struct pvr_srv_phys_mem_import_dmabuf_ret {
  ******************************************************************************/
 
 struct pvr_srv_phys_mem_export_dmabuf_cmd {
-   void *pmr;
+   uint64_t pmr;
 } PACKED;
 
 struct pvr_srv_phys_mem_export_dmabuf_ret {
@@ -624,17 +624,17 @@ struct pvr_srv_rgx_destroy_transfer_context_ret {
  ******************************************************************************/
 
 struct pvr_srv_rgx_submit_transfer2_cmd {
-   void *transfer_context;
-   uint32_t *client_update_count;
-   uint32_t *cmd_size;
-   uint32_t *sync_pmr_flags;
-   uint32_t *tq_prepare_flags;
-   uint32_t **update_sync_offset;
-   uint32_t **update_value;
-   uint8_t **fw_command;
-   char *update_fence_name;
-   void **sync_pmrs;
-   void ***update_ufo_sync_prim_block;
+   uint64_t transfer_context;
+   uint64_t client_update_count;
+   uint64_t cmd_size;
+   uint64_t sync_pmr_flags;
+   uint64_t tq_prepare_flags;
+   uint64_t update_sync_offset;
+   uint64_t update_value;
+   uint64_t fw_command;
+   uint64_t update_fence_name;
+   uint64_t sync_pmrs;
+   uint64_t update_ufo_sync_prim_block;
    int32_t update_timeline_2d;
    int32_t update_timeline_3d;
    int32_t check_fence;
@@ -694,14 +694,14 @@ struct pvr_srv_rgx_destroy_compute_context_ret {
 
 struct pvr_srv_rgx_kick_cdm2_cmd {
    uint64_t max_deadline_us;
-   void *compute_context;
-   uint32_t *client_update_offset;
-   uint32_t *client_update_value;
-   uint32_t *sync_pmr_flags;
-   uint8_t *cdm_cmd;
-   char *update_fence_name;
-   void **client_update_ufo_sync_prim_block;
-   void **sync_pmrs;
+   uint64_t compute_context;
+   uint64_t client_update_offset;
+   uint64_t client_update_value;
+   uint64_t sync_pmr_flags;
+   uint64_t cdm_cmd;
+   uint64_t update_fence_name;
+   uint64_t client_update_ufo_sync_prim_block;
+   uint64_t sync_pmrs;
    int32_t check_fence;
    int32_t update_timeline;
    uint32_t client_update_count;
