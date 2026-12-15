@@ -324,6 +324,16 @@ static VkResult pvr_srv_memctx_init(struct pvr_srv_winsys *srv_ws)
                               pds_heap_idx,
                               &pds_heap_static_data_offsets);
    PVR_SRV_DBG("memctx: pds_heap_init -> %d\n", result);
+   if (getenv("PVR_DUMP_STREAM")) {
+      fprintf(stderr, "PVRDBG[heap]: pds base=0x%llx size=0x%llx\n",
+              (unsigned long long)srv_ws->pds_heap.base.base_addr.addr,
+              (unsigned long long)srv_ws->pds_heap.base.size);
+      fprintf(stderr, "PVRDBG[heap]: usc base=0x%llx size=0x%llx\n",
+              (unsigned long long)srv_ws->usc_heap.base.base_addr.addr,
+              (unsigned long long)srv_ws->usc_heap.base.size);
+      fprintf(stderr, "PVRDBG[heap]: general base=0x%llx\n",
+              (unsigned long long)srv_ws->general_heap.base.base_addr.addr);
+   }
    if (result != VK_SUCCESS)
       goto err_pvr_srv_heap_finish_general;
 

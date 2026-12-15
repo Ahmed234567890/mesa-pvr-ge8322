@@ -34,6 +34,9 @@
 #include "pvr_job_common.h"
 #include "pvr_job_context.h"
 #include "pvr_job_compute.h"
+#include <stdio.h>
+#include <stdlib.h>
+
 #include "pvr_macros.h"
 #include "pvr_physical_device.h"
 #include "pvr_types.h"
@@ -69,11 +72,21 @@ pvr_submit_info_stream_init(struct pvr_compute_ctx *ctx,
    pvr_csb_pack ((uint64_t *)stream_ptr, CR_CDM_CTRL_STREAM_BASE, value) {
       value.addr = pvr_csb_get_start_address(&sub_cmd->control_stream);
    }
+   if (getenv("PVR_DUMP_STREAM")) {
+      const pvr_dev_addr_t dbg_addr =
+         pvr_csb_get_start_address(&sub_cmd->control_stream);
+      fprintf(stderr, "PVRDBG[compute]: csb empty=%d start_addr=0x%llx\n",
+              pvr_csb_is_empty(&sub_cmd->control_stream),
+              (unsigned long long)dbg_addr.addr);
+   }
    stream_ptr += pvr_cmd_length(CR_CDM_CTRL_STREAM_BASE);
 
    pvr_csb_pack ((uint64_t *)stream_ptr, CR_CDM_CONTEXT_STATE_BASE, state) {
       state.addr = ctx_switch->compute_state_bo->vma->dev_addr;
    }
+   if (getenv("PVR_DUMP_STREAM"))
+      fprintf(stderr, "PVRDBG[compute]: context_state_base=0x%llx\n",
+              (unsigned long long)ctx_switch->compute_state_bo->vma->dev_addr.addr);
    stream_ptr += pvr_cmd_length(CR_CDM_CONTEXT_STATE_BASE);
 
    pvr_csb_pack (stream_ptr, CR_CDM_CONTEXT_PDS1, state) {

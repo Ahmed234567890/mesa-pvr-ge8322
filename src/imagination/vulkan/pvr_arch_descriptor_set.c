@@ -46,6 +46,10 @@ write_buffer(const struct pvr_descriptor_set *set,
       .size = range,
    };
 
+   if (getenv("PVR_DUMP_STREAM"))
+      fprintf(stderr, "PVRDBG[desc]: SSBO addr=0x%llx size=%u\n",
+              (unsigned long long)buffer_desc.addr, range);
+
    memcpy(desc_mapping, &buffer_desc, sizeof(buffer_desc));
 }
 

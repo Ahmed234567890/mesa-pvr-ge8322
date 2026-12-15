@@ -272,6 +272,43 @@ pvr_process_graphics_cmd_for_view(struct pvr_device *device,
       (view_index + job->ds.base_array_layer));
    job->view_state.view_index = view_index;
 
+   if (getenv("PVR_DUMP_STREAM")) {
+      struct pvr_csb *csb = &sub_cmd->control_stream;
+      struct pvr_bo *bo;
+      uint32_t idx = 0;
+
+      fprintf(stderr, "PVRSTREAM[VDM] BEGIN\n");
+      list_for_each_entry(struct pvr_bo, bo, &csb->pvr_bo_list, link) {
+         const uint8_t *st = bo->bo->map;
+         uint64_t n = bo->bo->size;
+         if (!st || !n)
+            continue;
+         if (n > 0x4000)
+            n = 0x4000;
+         fprintf(stderr, "PVRSTREAM[VDM][bo%u] %llu bytes:\n", idx,
+                 (unsigned long long)n);
+         for (uint64_t i = 0; i < n; i += 16) {
+            fprintf(stderr, "%04llx:", (unsigned long long)i);
+            for (uint64_t j = i; j < i + 16 && j < n; j++)
+               fprintf(stderr, " %02x", st[j]);
+            fprintf(stderr, "\n");
+         }
+         idx++;
+      }
+      if (csb->start && csb->next) {
+         const uint8_t *st = csb->start;
+         const uint32_t n = (uint32_t)((const uint8_t *)csb->next - st);
+         fprintf(stderr, "PVRSTREAM[VDM][cur] %u bytes:\n", n);
+         for (uint32_t i = 0; i < n; i += 16) {
+            fprintf(stderr, "%04x:", i);
+            for (uint32_t j = i; j < i + 16 && j < n; j++)
+               fprintf(stderr, " %02x", st[j]);
+            fprintf(stderr, "\n");
+         }
+      }
+      fprintf(stderr, "PVRSTREAM[VDM] END\n");
+   }
+
    result = vk_sync_create(&device->vk,
                            &device->pdevice->ws->syncobj_type,
                            0U,
@@ -399,6 +436,21 @@ static VkResult pvr_process_compute_cmd(struct pvr_device *device,
 {
    struct vk_sync *sync;
    VkResult result;
+
+   if (getenv("PVR_DUMP_STREAM")) {
+      struct pvr_csb *csb = &sub_cmd->control_stream;
+      if (csb->start && csb->next) {
+         const uint8_t *st = csb->start;
+         const uint32_t n = (uint32_t)((const uint8_t *)csb->next - st);
+         fprintf(stderr, "PVRSTREAM[CDM] %u bytes:\n", n);
+         for (uint32_t i = 0; i < n; i += 16) {
+            fprintf(stderr, "%04x:", i);
+            for (uint32_t j = i; j < i + 16 && j < n; j++)
+               fprintf(stderr, " %02x", st[j]);
+            fprintf(stderr, "\n");
+         }
+      }
+   }
 
    result = vk_sync_create(&device->vk,
                            &device->pdevice->ws->syncobj_type,

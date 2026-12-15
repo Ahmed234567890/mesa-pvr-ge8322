@@ -2482,6 +2482,21 @@ VkResult pvr_arch_cmd_buffer_end_sub_cmd(struct pvr_cmd_buffer *cmd_buffer)
    if (!sub_cmd)
       return VK_SUCCESS;
 
+   if (getenv("PVR_DUMP_STREAM") && sub_cmd->type == PVR_SUB_CMD_TYPE_GRAPHICS) {
+      struct pvr_csb *csb = &sub_cmd->gfx.control_stream;
+      if (csb->start && csb->next) {
+         const uint8_t *st = csb->start;
+         const uint32_t n = (uint32_t)((const uint8_t *)csb->next - st);
+         fprintf(stderr, "PVRSTREAM[VDM] %u bytes (owned=%d):\n", n, sub_cmd->owned);
+         for (uint32_t i = 0; i < n; i += 16) {
+            fprintf(stderr, "%04x:", i);
+            for (uint32_t j = i; j < i + 16 && j < n; j++)
+               fprintf(stderr, " %02x", st[j]);
+            fprintf(stderr, "\n");
+         }
+      }
+   }
+
    if (!sub_cmd->owned) {
       state->current_sub_cmd = NULL;
       return VK_SUCCESS;
@@ -2490,6 +2505,7 @@ VkResult pvr_arch_cmd_buffer_end_sub_cmd(struct pvr_cmd_buffer *cmd_buffer)
    switch (sub_cmd->type) {
    case PVR_SUB_CMD_TYPE_GRAPHICS: {
       struct pvr_sub_cmd_gfx *const gfx_sub_cmd = &sub_cmd->gfx;
+
       const bool secondary_cont =
          cmd_buffer->vk.level == VK_COMMAND_BUFFER_LEVEL_SECONDARY &&
          cmd_buffer->usage_flags &
@@ -5830,6 +5846,11 @@ static VkResult pvr_setup_descriptor_mappings(
          assert(descriptor_set);
 
          desc_set_addr = descriptor_set->dev_addr;
+         if (getenv("PVR_DUMP_STREAM"))
+            fprintf(stderr,
+                    "PVRDBG[descset]: set=%u addr=0x%llx const_off=%u\n",
+                    desc_set, (unsigned long long)desc_set_addr.addr,
+                    desc_set_entry->const_offset);
          PVR_WRITE(qword_buffer,
                    desc_set_addr.addr,
                    desc_set_entry->const_offset,

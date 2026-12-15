@@ -27,6 +27,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <xf86drm.h>
@@ -1809,6 +1810,21 @@ void pvr_srv_rgx_destroy_render_context(int fd, uint64_t render_context)
    }
 }
 
+/* Hexdump of a firmware command stream, gated by PVR_DUMP_STREAM. */
+static void pvr_dump_stream(const char *tag, const uint8_t *p, uint32_t n)
+{
+   if (!getenv("PVR_DUMP_STREAM") || !p || !n)
+      return;
+
+   fprintf(stderr, "PVRSTREAM[%s] %u bytes:\n", tag, n);
+   for (uint32_t i = 0; i < n; i += 16) {
+      fprintf(stderr, "%04x:", i);
+      for (uint32_t j = i; j < i + 16 && j < n; j++)
+         fprintf(stderr, " %02x", p[j]);
+      fprintf(stderr, "\n");
+   }
+}
+
 VkResult pvr_srv_rgx_kick_render2(int fd,
                                   void *render_ctx,
                                   uint32_t client_geom_fence_count,
@@ -1924,6 +1940,9 @@ VkResult pvr_srv_rgx_kick_render2(int fd,
    };
 
    int result;
+
+   pvr_dump_stream("TA", cmd_geom, cmd_geom_size);
+   pvr_dump_stream("3D", cmd_frag, cmd_frag_size);
 
    result = pvr_srv_bridge_call(fd,
                                 PVR_SRV_BRIDGE_RGXTA3D,

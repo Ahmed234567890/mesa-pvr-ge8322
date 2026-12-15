@@ -619,6 +619,16 @@ pvr_srv_geometry_cmd_stream_load(struct rogue_fwif_cmd_ta *const cmd,
                                  const uint32_t stream_len,
                                  const struct pvr_device_info *const dev_info)
 {
+   if (getenv("PVR_DUMP_STREAM") && stream && stream_len) {
+      fprintf(stderr, "PVRSTREAM[KMD] %u bytes:\n", stream_len);
+      for (uint32_t i = 0; i < stream_len; i += 16) {
+         fprintf(stderr, "%04x:", i);
+         for (uint32_t j = i; j < i + 16 && j < stream_len; j++)
+            fprintf(stderr, " %02x", stream[j]);
+         fprintf(stderr, "\n");
+      }
+   }
+
    const uint32_t *stream_ptr = (const uint32_t *)stream;
    struct rogue_fwif_ta_regs *const regs = &cmd->regs;
    uint32_t main_stream_len =

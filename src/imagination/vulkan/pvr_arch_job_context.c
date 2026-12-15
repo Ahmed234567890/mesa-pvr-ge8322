@@ -1092,6 +1092,27 @@ static void pvr_compute_ctx_ws_static_state_init(
       state.code_addr =
          PVR_DEV_ADDR(ctx_switch->sr[1].pds.load_program.code_offset);
    }
+
+   if (getenv("PVR_DUMP_STREAM")) {
+      fprintf(stderr,
+              "PVRDBG[cdmctx]: store0 code=0x%x data=0x%x | store1 code=0x%x "
+              "data=0x%x\n",
+              ctx_switch->sr[0].pds.store_program.code_offset,
+              ctx_switch->sr[0].pds.store_program.data_offset,
+              ctx_switch->sr[1].pds.store_program.code_offset,
+              ctx_switch->sr[1].pds.store_program.data_offset);
+      fprintf(stderr,
+              "PVRDBG[cdmctx]: load0 code=0x%x data=0x%x | load1 code=0x%x "
+              "data=0x%x\n",
+              ctx_switch->sr[0].pds.load_program.code_offset,
+              ctx_switch->sr[0].pds.load_program.data_offset,
+              ctx_switch->sr[1].pds.load_program.code_offset,
+              ctx_switch->sr[1].pds.load_program.data_offset);
+      fprintf(stderr,
+              "PVRDBG[cdmctx]: terminate code=0x%x data=0x%x\n",
+              ctx_switch->sr_fence_terminate_program.code_offset,
+              ctx_switch->sr_fence_terminate_program.data_offset);
+   }
 }
 
 static void pvr_compute_ctx_ws_create_info_init(
