@@ -462,14 +462,6 @@ struct rogue_fwif_cmd_abort {
 struct rogue_fwif_cdm_regs {
    uint64_t tpu_border_colour_table;
 
-   /* Only used when feature CDM_USER_MODE_QUEUE present. */
-   uint64_t cdm_cb_queue;
-
-   /* Only used when feature CDM_USER_MODE_QUEUE present. */
-   uint64_t cdm_cb_base;
-   /* Only used when feature CDM_USER_MODE_QUEUE present. */
-   uint64_t cdm_cb;
-
    /* Only used when feature CDM_USER_MODE_QUEUE is not present. */
    uint64_t cdm_ctrl_stream_base;
 
