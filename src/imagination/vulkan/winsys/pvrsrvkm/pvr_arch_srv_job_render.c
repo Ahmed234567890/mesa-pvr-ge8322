@@ -723,6 +723,9 @@ srv_geometry_cmd_init(const struct pvr_winsys_render_submit_info *submit_info,
    cmd->partial_render_ta_3d_fence.ufo_addr.addr =
       pvr_srv_sync_prim_get_fw_addr(sync_prim);
    cmd->partial_render_ta_3d_fence.value = sync_prim->value;
+   /* TEMP: make the 3D's wait on the TA fence a no-op. */
+   if (getenv("PVR_FENCE_READY"))
+      cmd->partial_render_ta_3d_fence.value = 0;
 }
 
 static uint32_t

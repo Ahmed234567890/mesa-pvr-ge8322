@@ -789,6 +789,9 @@ static void pvr_render_ctx_ws_static_state_init(
       struct rogue_pt_programs *pt_prog = &ctx->ctx_switch.programs[i].pt;
       struct rogue_sr_programs *sr_prog = &ctx->ctx_switch.programs[i].sr;
 
+      if (getenv("PVR_SKIP_CTX_PROGS"))
+         continue;
+
       /* Context store state. */
       q_dst = &static_state->geom_state[i].vdm_ctx_store_task0;
       pvr_csb_pack (q_dst, CR_VDM_CONTEXT_STORE_TASK0, task0) {
@@ -815,6 +818,9 @@ static void pvr_render_ctx_ws_static_state_init(
       }
 
       /* Context resume state. */
+      if (getenv("PVR_SKIP_RESUME"))
+         continue;
+
       q_dst = &static_state->geom_state[i].vdm_ctx_resume_task0;
       pvr_csb_pack (q_dst, CR_VDM_CONTEXT_RESUME_TASK0, task0) {
          pvr_rogue_get_vdmctrl_pds_state_words(&sr_prog->pds.load_program,

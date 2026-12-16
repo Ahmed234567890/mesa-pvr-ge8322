@@ -155,27 +155,16 @@ struct rogue_fwif_ta_regs {
    uint64_t vdm_ctrl_stream_base;
    uint64_t tpu_border_colour_table;
 
-   /* Only used when feature VDM_DRAWINDIRECT present. */
-   uint64_t vdm_draw_indirect0;
-   /* Only used when feature VDM_DRAWINDIRECT present. */
-   uint32_t vdm_draw_indirect1;
-
    uint32_t ppp_ctrl;
    uint32_t te_psg;
-   /* Only used when BRN 49927 present. */
-   uint32_t tpu;
 
    uint32_t vdm_context_resume_task0_size;
-   /* Only used when feature VDM_OBJECT_LEVEL_LLS present. */
-   uint32_t vdm_context_resume_task3_size;
-
-   /* Only used when BRN 67381 present. */
-   uint32_t pds_ctrl;
 
    uint32_t view_idx;
 
-   /* Only used when feature TESSELLATION present */
-   uint32_t pds_coeff_free_prog;
+   /* Only used when BRN 49927 present (not on GE8322). Kept last so the
+    * DDK 1.18 field ordering above is not shifted. */
+   uint32_t tpu;
 
    uint32_t padding;
 };
@@ -216,13 +205,6 @@ struct rogue_fwif_cmd_ta {
     * to go through.
     */
    struct rogue_fwif_ufo partial_render_ta_3d_fence;
-
-   /* Only used when BRN 44455 or BRN 63027 present. */
-   alignas(8) struct rogue_fwif_dummy_rgnhdr_init_geom_regs
-      dummy_rgnhdr_init_geom_regs;
-
-   /* Only used when BRN 61484 or BRN 66333 present. */
-   uint32_t brn61484_66333_live_rt;
 
    uint32_t padding;
 };
