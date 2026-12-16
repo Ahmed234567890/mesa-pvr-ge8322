@@ -421,6 +421,7 @@ pvr_cmd_buffer_emit_ppp_state(const struct pvr_cmd_buffer *const cmd_buffer,
 {
    pvr_dev_addr_t ppp_addr;
    uint32_t ppp_size;
+   struct pvr_suballoc_bo *ppp_bo;
 
    assert(csb->stream_type == PVR_CMD_STREAM_TYPE_GRAPHICS ||
           csb->stream_type == PVR_CMD_STREAM_TYPE_GRAPHICS_DEFERRED);
@@ -431,14 +432,32 @@ pvr_cmd_buffer_emit_ppp_state(const struct pvr_cmd_buffer *const cmd_buffer,
        */
       const struct pvr_device *const device = cmd_buffer->device;
 
-      ppp_addr = device->dummy_rt.ppp_state_bo->dev_addr;
+      ppp_bo = device->dummy_rt.ppp_state_bo;
+      ppp_addr = ppp_bo->dev_addr;
       ppp_size = device->dummy_rt.ppp_state_size;
    } else {
       const struct pvr_render_state *const rstate =
          cmd_buffer->state.render_pass_info.rstate;
 
-      ppp_addr = rstate->ppp_state_bo->dev_addr;
+      ppp_bo = rstate->ppp_state_bo;
+      ppp_addr = ppp_bo->dev_addr;
       ppp_size = rstate->ppp_state_size;
+   }
+
+   /* GE8322 bring-up: empty PPP state (word count 0, still a valid block). */
+   if (getenv("PVR_PPP_SIZE_ZERO"))
+      ppp_size = 0;
+
+   /* GE8322 bring-up: dump the PPP state the TA will consume. */
+   if (getenv("PVR_DUMP_PPP") && ppp_bo) {
+      const uint32_t *words = pvr_bo_suballoc_get_map_addr(ppp_bo);
+
+      fprintf(stderr,
+              "PPPDUMP: %u words @ gpu 0x%llx\n",
+              ppp_size,
+              (unsigned long long)ppp_addr.addr);
+      for (uint32_t i = 0; i < ppp_size && i < 64; i++)
+         fprintf(stderr, "PPP[%02x] = %08x\n", i, words[i]);
    }
 
    pvr_csb_set_relocation_mark(csb);

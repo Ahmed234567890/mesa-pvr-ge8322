@@ -1038,6 +1038,10 @@ VkResult PVR_PER_ARCH(srv_winsys_render_submit)(
    if (submit_info->geometry.flags.is_first_geometry) {
       frag_to_geom_fence_count = 1;
       frag_to_geom_fence_value = current_sync_value;
+      /* GE8322 bring-up: drop the 3D's wait on the TA's partial-render
+       * fence to test whether the pending TA UPDATE deadlocks the queue. */
+      if (getenv("PVR_PR_WAIT_OFF"))
+         frag_to_geom_fence_count = 0;
    }
 
    /* Geometery is always kicked */
