@@ -890,6 +890,23 @@ pvr_srv_fragment_cmd_stream_load(struct rogue_fwif_cmd_3d *const cmd,
    if (getenv("PVR_ZERO_3D_REGS"))
       memset(regs, 0, sizeof(*regs));
 
+   /* GE8322 bring-up: poke raw u32 values into s3DRegs, e.g.
+    * PVR_3D_RAW=0x34=0x9300,0x30=0x1 . Offsets are relative to s3DRegs.
+    */
+   if (getenv("PVR_3D_RAW")) {
+      char *spec = strdup(getenv("PVR_3D_RAW"));
+      char *save = NULL;
+      for (char *tok = strtok_r(spec, ",", &save); tok;
+           tok = strtok_r(NULL, ",", &save)) {
+         unsigned int off, val;
+         if (sscanf(tok, "%x=%x", &off, &val) == 2 && off < sizeof(*regs) / 4) {
+            ((uint32_t *)regs)[off] = val;
+            fprintf(stderr, "PVR3DRAW: regs[0x%x] = 0x%x\n", off, val);
+         }
+      }
+      free(spec);
+   }
+
    return main_stream_len;
 }
 
