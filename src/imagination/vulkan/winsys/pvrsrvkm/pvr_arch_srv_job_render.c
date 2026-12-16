@@ -884,6 +884,12 @@ pvr_srv_fragment_cmd_stream_load(struct rogue_fwif_cmd_3d *const cmd,
    assert((const uint8_t *)stream_ptr - stream <= stream_len);
    assert((const uint8_t *)stream_ptr - stream == main_stream_len);
 
+   /* GE8322 bring-up: zero the whole 3D register block to find out whether
+    * the 3D lockup depends on the command content at all.
+    */
+   if (getenv("PVR_ZERO_3D_REGS"))
+      memset(regs, 0, sizeof(*regs));
+
    return main_stream_len;
 }
 
