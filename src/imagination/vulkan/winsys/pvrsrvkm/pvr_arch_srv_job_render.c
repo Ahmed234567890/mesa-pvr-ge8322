@@ -682,10 +682,8 @@ static void pvr_srv_geometry_cmd_ext_stream_load(
    ext_stream_ptr += pvr_cmd_length(KMD_STREAM_EXTHDR_GEOM0);
 
    assert(PVR_HAS_QUIRK(dev_info, 49927) == header0.has_brn49927);
-   if (header0.has_brn49927) {
-      regs->tpu = *ext_stream_ptr;
-      ext_stream_ptr += pvr_cmd_length(CR_TPU);
-   }
+   assert(!header0.has_brn49927);
+   (void)header0;
 
    assert((const uint8_t *)ext_stream_ptr - stream == stream_len);
 }
@@ -764,11 +762,6 @@ pvr_srv_fragment_cmd_stream_load(struct rogue_fwif_cmd_3d *const cmd,
    regs->isp_stencil_load_store_base = *(const uint64_t *)stream_ptr;
    stream_ptr += pvr_cmd_length(CR_ISP_STENCIL_LOAD_BASE);
 
-   if (PVR_HAS_FEATURE(dev_info, requires_fb_cdc_zls_setup)) {
-      regs->fb_cdc_zls = *(const uint64_t *)stream_ptr;
-      stream_ptr += 2U;
-   }
-
    STATIC_ASSERT(ARRAY_SIZE(regs->pbe_word) == 8U);
    STATIC_ASSERT(ARRAY_SIZE(regs->pbe_word[0]) == 3U);
    STATIC_ASSERT(sizeof(regs->pbe_word[0][0]) == sizeof(uint64_t));
@@ -813,26 +806,11 @@ pvr_srv_fragment_cmd_stream_load(struct rogue_fwif_cmd_3d *const cmd,
    regs->event_pixel_pds_info = *stream_ptr;
    stream_ptr += pvr_cmd_length(CR_EVENT_PIXEL_PDS_INFO);
 
-   if (PVR_HAS_FEATURE(dev_info, cluster_grouping)) {
-      regs->pixel_phantom = *stream_ptr;
-      stream_ptr++;
-   }
-
    regs->view_idx = *stream_ptr;
    stream_ptr++;
 
    regs->event_pixel_pds_data = *stream_ptr;
    stream_ptr += pvr_cmd_length(CR_EVENT_PIXEL_PDS_DATA);
-
-   if (PVR_HAS_FEATURE(dev_info, gpu_multicore_support)) {
-      regs->isp_oclqry_stride = *stream_ptr;
-      stream_ptr++;
-   }
-
-   if (PVR_HAS_FEATURE(dev_info, zls_subtile)) {
-      regs->isp_zls_pixels = *stream_ptr;
-      stream_ptr += pvr_cmd_length(CR_ISP_ZLS_PIXELS);
-   }
 
    cmd->zls_stride = *stream_ptr;
    stream_ptr++;
@@ -868,10 +846,8 @@ static void pvr_srv_fragment_cmd_ext_stream_load(
    ext_stream_ptr += pvr_cmd_length(KMD_STREAM_EXTHDR_FRAG0);
 
    assert(PVR_HAS_QUIRK(dev_info, 49927) == header0.has_brn49927);
-   if (header0.has_brn49927) {
-      regs->tpu = *ext_stream_ptr;
-      ext_stream_ptr += pvr_cmd_length(CR_TPU);
-   }
+   assert(!header0.has_brn49927);
+   (void)header0;
 
    assert((const uint8_t *)ext_stream_ptr - stream == stream_len);
 }

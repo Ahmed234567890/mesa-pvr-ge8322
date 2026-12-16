@@ -235,17 +235,12 @@ struct rogue_fwif_3d_regs {
    uint32_t isp_bgobjdepth;
    uint32_t isp_bgobjvals;
    uint32_t isp_aa;
-   /* Only used when feature S7_TOP_INFRASTRUCTURE present. */
-   uint32_t isp_xtp_pipe_enable;
 
    uint32_t isp_ctl;
 
-   /* Only used when feature CLUSTER_GROUPING present. */
-   uint32_t tpu;
 
    uint32_t event_pixel_pds_info;
 
-   uint32_t pixel_phantom;
 
    uint32_t view_idx;
 
@@ -254,14 +249,8 @@ struct rogue_fwif_3d_regs {
    /* Only used when BRN 65101 present. */
    uint32_t brn65101_event_pixel_pds_data;
 
-   /* Only used when feature GPU_MULTICORE_SUPPORT or BRN 47217 present. */
-   uint32_t isp_oclqry_stride;
 
-   /* Only used when feature ZLS_SUBTILE present. */
-   uint32_t isp_zls_pixels;
 
-   /* Only used when feature ISP_ZLS_D24_S8_PACKING_OGL_MODE present. */
-   uint32_t rgx_cr_blackpearl_fix;
 
    /* All values below the alignas(8) must be 64 bit. */
    alignas(8) uint64_t isp_scissor_base;
@@ -276,7 +265,6 @@ struct rogue_fwif_3d_regs {
     * FB_CDC_V4 present. Additionally, BRNs 48754, 60227, 72310 and 72311 must
     * not be present.
     */
-   uint64_t fb_cdc_zls;
 
 #define ROGUE_PBE_WORDS_REQUIRED_FOR_RENDERS 3U
    uint64_t pbe_word[8U][ROGUE_PBE_WORDS_REQUIRED_FOR_RENDERS];
@@ -288,16 +276,8 @@ struct rogue_fwif_3d_regs {
 
    uint64_t pds_pr_bgnd[3U];
 
-   /* Only used when BRN 62850 or 62865 present. */
-   uint64_t isp_dummy_stencil_store_base;
 
-   /* Only used when BRN 66193 present. */
-   uint64_t isp_dummy_depth_store_base;
 
-   /* Only used when BRN 67182 present. */
-   uint32_t rgnhdr_single_rt_size;
-   /* Only used when BRN 67182 present. */
-   uint32_t rgnhdr_scratch_offset;
 };
 
 /**
