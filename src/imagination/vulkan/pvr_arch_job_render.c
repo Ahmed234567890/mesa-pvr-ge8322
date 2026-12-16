@@ -25,6 +25,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 #include <vulkan/vulkan.h>
 
 #include "hwdef/rogue_hw_defs.h"
@@ -1499,14 +1500,17 @@ VkResult pvr_arch_render_job_submit(struct pvr_render_ctx *ctx,
     */
    {
       const char *env = getenv("PVR_MARK_STREAM_OFFS");
-      if (env) {
+      const char *zero_tail = getenv("PVR_ZERO_STREAM_TAIL");
+      const char *pattern = getenv("PVR_STREAM_PATTERN");
+
+      if (env || zero_tail || pattern) {
          const struct pvr_sub_cmd *sub_cmd =
             container_of(job, const struct pvr_sub_cmd, gfx.job);
          struct pvr_csb *csb = (struct pvr_csb *)&sub_cmd->gfx.control_stream;
          const char *p = env;
          uint32_t marker_idx = 0;
 
-         while (*p) {
+         while (p && *p) {
             char *end;
             unsigned long off = strtoul(p, &end, 16);
 
@@ -1528,6 +1532,43 @@ VkResult pvr_arch_render_job_submit(struct pvr_render_ctx *ctx,
             }
             marker_idx++;
             p = (*end == ',') ? end + 1 : end;
+         }
+
+         /* Zero the unused tail of the stream BO so any firmware over-read
+          * past the last block sees zeros instead of stale data.
+          */
+         if (zero_tail && csb->next && csb->end > csb->next) {
+            size_t tail = (uint8_t *)csb->end - (uint8_t *)csb->next;
+
+            memset(csb->next, 0, tail);
+            fprintf(stderr,
+                    "PVRMARK: zeroed stream tail %zu bytes at bo off 0x%zx\n",
+                    tail,
+                    (size_t)((uint8_t *)csb->next - (uint8_t *)csb->start));
+         }
+
+         /* Overwrite the start of the stream with raw words: lets us test
+          * single VDM block encodings (e.g. "c0000000" = terminate).
+          */
+         {
+            if (pattern) {
+               struct pvr_bo *bo =
+                  list_first_entry(&csb->pvr_bo_list, struct pvr_bo, link);
+               uint32_t *dst = (uint32_t *)bo->bo->map;
+               const char *q = pattern;
+               uint32_t n = 0;
+
+               while (*q && (n + 1) * 4 <= bo->bo->size) {
+                  char *end;
+                  unsigned long word = strtoul(q, &end, 16);
+
+                  if (end == q)
+                     break;
+                  dst[n++] = (uint32_t)word;
+                  q = (*end == ',') ? end + 1 : end;
+               }
+               fprintf(stderr, "PVRMARK: stream pattern: %u words\n", n);
+            }
          }
          fflush(stderr);
       }

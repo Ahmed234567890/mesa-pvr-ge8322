@@ -662,6 +662,45 @@ pvr_srv_geometry_cmd_stream_load(struct rogue_fwif_cmd_ta *const cmd,
    assert((const uint8_t *)stream_ptr - stream <= stream_len);
    assert((const uint8_t *)stream_ptr - stream == main_stream_len);
 
+   /* GE8322 bring-up knob: zero every TA register value carried by the DM
+    * command. If the TA completes with all of them zero, one of them is the
+    * field wedging it and can be bisected back in.
+    */
+   if (getenv("PVR_ZERO_TA_REGS")) {
+      uint64_t stream_base = regs->vdm_ctrl_stream_base;
+      uint64_t border_table = regs->tpu_border_colour_table;
+      uint32_t ppp = regs->ppp_ctrl;
+      uint32_t te = regs->te_psg;
+      uint32_t resume_size = regs->vdm_context_resume_task0_size;
+      uint32_t view = regs->view_idx;
+      const char *keep = getenv("PVR_KEEP_TA_REG");
+
+      regs->vdm_ctrl_stream_base = 0;
+      regs->tpu_border_colour_table = 0;
+      regs->ppp_ctrl = 0;
+      regs->te_psg = 0;
+      regs->vdm_context_resume_task0_size = 0;
+      regs->view_idx = 0;
+      regs->tpu = 0;
+
+      if (keep) {
+         if (strstr(keep, "stream"))
+            regs->vdm_ctrl_stream_base = stream_base;
+         if (strstr(keep, "border"))
+            regs->tpu_border_colour_table = border_table;
+         if (strstr(keep, "ppp"))
+            regs->ppp_ctrl = ppp;
+         if (strstr(keep, "te"))
+            regs->te_psg = te;
+         if (strstr(keep, "resume"))
+            regs->vdm_context_resume_task0_size = resume_size;
+         if (strstr(keep, "view"))
+            regs->view_idx = view;
+      }
+      fprintf(stderr, "PVRZERO: TA regs zeroed, kept: %s\n",
+              keep ? keep : "(none)");
+   }
+
    return main_stream_len;
 }
 
