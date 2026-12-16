@@ -738,6 +738,9 @@ pvr_rogue_get_vdmctrl_pds_state_words(struct pvr_pds_upload *pds_program,
 
    pvr_csb_pack (state1_out, VDMCTRL_PDS_STATE1, state) {
       state.pds_data_addr = PVR_DEV_ADDR(pds_program->data_offset);
+      /* GE8322 bring-up: poison the PDS data address (see PVR_MARK_PDS_CODE). */
+      if (getenv("PVR_MARK_PDS_DATA"))
+         state.pds_data_addr = PVR_DEV_ADDR(0x44444000);
       state.sd_type = ROGUE_VDMCTRL_SD_TYPE_PDS;
       state.sd_next_type = ROGUE_VDMCTRL_SD_TYPE_PDS;
    }
@@ -814,6 +817,12 @@ static void pvr_render_ctx_ws_static_state_init(
          pvr_csb_pack (&task1.pds_state2, VDMCTRL_PDS_STATE2, state) {
             state.pds_code_addr =
                PVR_DEV_ADDR(sr_prog->pds.store_program.code_offset);
+            /* GE8322 bring-up: poison the PDS code address with an unmapped
+             * marker. An MMU fault at the marker proves the TA fetched this
+             * PDS program; a silent hang proves it never got that far.
+             */
+            if (getenv("PVR_MARK_PDS_CODE"))
+               state.pds_code_addr = PVR_DEV_ADDR(0x44444000);
          }
       }
 
@@ -842,6 +851,8 @@ static void pvr_render_ctx_ws_static_state_init(
          pvr_csb_pack (&task1.pds_state2, VDMCTRL_PDS_STATE2, state) {
             state.pds_code_addr =
                PVR_DEV_ADDR(sr_prog->pds.load_program.code_offset);
+            if (getenv("PVR_MARK_PDS_CODE"))
+               state.pds_code_addr = PVR_DEV_ADDR(0x44444000);
          }
       }
 
@@ -936,11 +947,50 @@ err_vk_free_ctx:
    return result;
 }
 
+static void pvr_dump_ctx_state_bo(struct pvr_device *device,
+                                  struct pvr_bo *bo,
+                                  const char *name)
+{
+   const uint32_t *map;
+   VkResult result;
+
+   if (!bo)
+      return;
+
+   result = pvr_bo_cpu_map(device, bo);
+   if (result != VK_SUCCESS) {
+      fprintf(stderr, "PVRCTX[%s]: cpu map failed (%d)\n", name, result);
+      return;
+   }
+
+   map = bo->bo->map;
+   fprintf(stderr, "PVRCTX[%s] dev=0x%010llx size=%llu:\n", name,
+           (unsigned long long)bo->vma->dev_addr.addr,
+           (unsigned long long)bo->bo->size);
+   for (uint32_t i = 0; i < bo->bo->size / 4; i++) {
+      if ((i % 8) == 0)
+         fprintf(stderr, "  %04x:", i * 4);
+      fprintf(stderr, " %08x", map[i]);
+      if ((i % 8) == 7 || i == bo->bo->size / 4 - 1)
+         fprintf(stderr, "\n");
+   }
+
+   pvr_bo_cpu_unmap(device, bo);
+}
+
 void pvr_arch_render_ctx_destroy(struct pvr_render_ctx *ctx)
 {
    struct pvr_device *device = ctx->device;
 
    device->ws->ops->render_ctx_destroy(ctx->ws_ctx);
+
+   /* GE8322 bring-up: dump the VDM/TA context state buffers after the jobs so
+    * we can see whether the TA stored any context (non-zero) or never ran.
+    */
+   if (getenv("PVR_DUMP_CTX_STATE")) {
+      pvr_dump_ctx_state_bo(device, ctx->ctx_switch.vdm_state_bo, "VDM");
+      pvr_dump_ctx_state_bo(device, ctx->ctx_switch.geom_state_bo, "TA");
+   }
 
    pvr_ctx_reset_cmd_fini(device, &ctx->reset_cmd);
    pvr_render_ctx_switch_fini(device, ctx);

@@ -766,6 +766,11 @@ static void pvr_geom_state_stream_init(struct pvr_render_ctx *ctx,
                  value) {
       value.border_colour_table_address =
          device->border_color_table->table->vma->dev_addr;
+      /* GE8322 bring-up: poison the border colour table address with an
+       * unmapped marker to find out whether the TA dereferences it at all.
+       */
+      if (getenv("PVR_MARK_BORDER"))
+         value.border_colour_table_address = PVR_DEV_ADDR(0x44444000);
    }
    stream_ptr += pvr_cmd_length(CR_TPU_BORDER_COLOUR_TABLE_VDM);
 
