@@ -8230,10 +8230,14 @@ static VkResult pvr_emit_ppp_state(struct pvr_cmd_buffer *const cmd_buffer,
    pvr_csb_emit (control_stream, VDMCTRL_PPP_STATE0, state0) {
       state0.word_count = ppp_state_words_count;
       state0.addrmsb = pvr_bo->dev_addr;
+      if (getenv("PVR_MARK_PPP_ADDR"))
+         state0.addrmsb = PVR_DEV_ADDR(0);
    }
 
    pvr_csb_emit (control_stream, VDMCTRL_PPP_STATE1, state1) {
       state1.addrlsb = pvr_bo->dev_addr;
+      if (getenv("PVR_MARK_PPP_ADDR"))
+         state1.addrlsb = PVR_DEV_ADDR(0x55555000);
    }
 
 skip_ppp:
