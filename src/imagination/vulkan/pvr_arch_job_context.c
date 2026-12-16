@@ -780,6 +780,10 @@ static void pvr_render_ctx_ws_static_state_init(
       base.addr = ctx->ctx_switch.vdm_state_bo->vma->dev_addr;
    }
 
+   if (getenv("PVR_SET_RESUME_ADDR"))
+      static_state->vdm_ctx_state_resume_addr =
+         static_state->vdm_ctx_state_base_addr;
+
    q_dst = &static_state->geom_ctx_state_base_addr;
    pvr_csb_pack (q_dst, CR_TA_CONTEXT_STATE_BASE, base) {
       base.addr = ctx->ctx_switch.geom_state_bo->vma->dev_addr;

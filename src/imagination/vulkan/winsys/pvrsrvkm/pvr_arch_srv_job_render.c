@@ -637,6 +637,9 @@ pvr_srv_geometry_cmd_stream_load(struct rogue_fwif_cmd_ta *const cmd,
    stream_ptr += pvr_cmd_length(KMD_STREAM_HDR);
 
    regs->vdm_ctrl_stream_base = *(const uint64_t *)stream_ptr;
+   /* TEMP: invalid marker to prove whether the TA fetches the stream at all. */
+   if (getenv("PVR_MARK_VDM_STREAM"))
+      regs->vdm_ctrl_stream_base = UINT64_C(0x44444000);
    stream_ptr += pvr_cmd_length(CR_VDM_CTRL_STREAM_BASE);
 
    regs->tpu_border_colour_table = *(const uint64_t *)stream_ptr;

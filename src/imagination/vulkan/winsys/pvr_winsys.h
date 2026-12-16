@@ -203,6 +203,7 @@ struct pvr_winsys_render_ctx_create_info {
    union {
       struct pvr_rogue_winsys_render_ctx_static_state {
          uint64_t vdm_ctx_state_base_addr;
+         uint64_t vdm_ctx_state_resume_addr;
          uint64_t geom_ctx_state_base_addr;
 
          struct {

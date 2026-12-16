@@ -236,6 +236,7 @@ static void pvr_srv_render_ctx_fw_static_state_init(
    memset(static_state, 0, sizeof(*static_state));
 
    regs->vdm_context_state_base_addr = ws_static_state->vdm_ctx_state_base_addr;
+   regs->vdm_context_state_resume_addr = ws_static_state->vdm_ctx_state_resume_addr;
    regs->ta_context_state_base_addr = ws_static_state->geom_ctx_state_base_addr;
 
    STATIC_ASSERT(ARRAY_SIZE(regs->ta_state) ==

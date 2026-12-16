@@ -8222,6 +8222,10 @@ static VkResult pvr_emit_ppp_state(struct pvr_cmd_buffer *const cmd_buffer,
 
    pvr_csb_set_relocation_mark(control_stream);
 
+   /* TEMP: bisect the TA stall - emit a PPP-free stream on demand. */
+   if (getenv("PVR_SKIP_PPP"))
+      goto skip_ppp;
+
    /* Write the VDM state update into the VDM control stream. */
    pvr_csb_emit (control_stream, VDMCTRL_PPP_STATE0, state0) {
       state0.word_count = ppp_state_words_count;
@@ -8232,6 +8236,7 @@ static VkResult pvr_emit_ppp_state(struct pvr_cmd_buffer *const cmd_buffer,
       state1.addrlsb = pvr_bo->dev_addr;
    }
 
+skip_ppp:
    pvr_csb_clear_relocation_mark(control_stream);
 
    if (emit_dbsc && cmd_buffer->vk.level == VK_COMMAND_BUFFER_LEVEL_SECONDARY) {
