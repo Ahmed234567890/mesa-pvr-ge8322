@@ -1090,8 +1090,9 @@ VkResult PVR_PER_ARCH(srv_winsys_render_submit)(
                                         /* Always kick the TA. */
                                         true,
                                         /* Always kick a PR. */
-                                        true,
-                                        submit_info->has_fragment_job,
+                                        getenv("PVR_KICK_TA_ONLY") == NULL,
+                                        getenv("PVR_KICK_TA_ONLY") == NULL &&
+                                           submit_info->has_fragment_job,
                                         false,
                                         0,
                                         rt_data_handle,

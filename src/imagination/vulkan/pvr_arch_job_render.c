@@ -1502,8 +1502,9 @@ VkResult pvr_arch_render_job_submit(struct pvr_render_ctx *ctx,
       const char *env = getenv("PVR_MARK_STREAM_OFFS");
       const char *zero_tail = getenv("PVR_ZERO_STREAM_TAIL");
       const char *pattern = getenv("PVR_STREAM_PATTERN");
+      const char *dump_vdm = getenv("PVR_DUMP_VDM");
 
-      if (env || zero_tail || pattern) {
+      if (env || zero_tail || pattern || dump_vdm) {
          const struct pvr_sub_cmd *sub_cmd =
             container_of(job, const struct pvr_sub_cmd, gfx.job);
          struct pvr_csb *csb = (struct pvr_csb *)&sub_cmd->gfx.control_stream;
@@ -1568,6 +1569,21 @@ VkResult pvr_arch_render_job_submit(struct pvr_render_ctx *ctx,
                   q = (*end == ',') ? end + 1 : end;
                }
                fprintf(stderr, "PVRMARK: stream pattern: %u words\n", n);
+            }
+         }
+
+         /* Hexdump the first 256 bytes of the VDM stream. */
+         if (dump_vdm) {
+            struct pvr_bo *bo =
+               list_first_entry(&csb->pvr_bo_list, struct pvr_bo, link);
+            const uint32_t *words = (const uint32_t *)bo->bo->map;
+            uint32_t n = MIN2(64, (uint32_t)(bo->bo->size / 4));
+
+            for (uint32_t i = 0; i < n; i += 8) {
+               fprintf(stderr, "VDM[%03x]:", i * 4);
+               for (uint32_t j = i; j < i + 8 && j < n; j++)
+                  fprintf(stderr, " %08x", words[j]);
+               fprintf(stderr, "\n");
             }
          }
          fflush(stderr);
