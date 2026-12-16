@@ -659,6 +659,25 @@ pvr_srv_geometry_cmd_stream_load(struct rogue_fwif_cmd_ta *const cmd,
    regs->view_idx = *stream_ptr;
    stream_ptr++;
 
+   /* GE8322: the FW folds CMDTA+0x30 bits 15:8 into the TA PDS control
+    * register (MMR 0x600):
+    *
+    *    lw   $a2, 0x600($v0)
+    *    lw   $a0, 0x40($fp)          ; CMDTA+0x30
+    *    andi $a0, $a0, 0xff00
+    *    and16 $a1, $a2
+    *    or16  $a0, $a1
+    *    sw   $a0, 0x600($v0)
+    *
+    * The FW initialises that register with 0x27939300, i.e. bits 15:8 =
+    * 0x93. With this field left at zero the TA never launches a USC/PDS
+    * program (HWR: USCSlotsUsedByDM=0) and locks up. The DDK's TA PDS
+    * control value is 0x9300.
+    */
+   regs->tpu = 0x9300U;
+   if (getenv("PVR_TA_PDS_CTRL"))
+      regs->tpu = (uint32_t)strtoul(getenv("PVR_TA_PDS_CTRL"), NULL, 0);
+
    assert((const uint8_t *)stream_ptr - stream <= stream_len);
    assert((const uint8_t *)stream_ptr - stream == main_stream_len);
 
