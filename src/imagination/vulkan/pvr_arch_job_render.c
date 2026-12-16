@@ -24,6 +24,7 @@
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <vulkan/vulkan.h>
 
 #include "hwdef/rogue_hw_defs.h"
@@ -1489,6 +1490,48 @@ VkResult pvr_arch_render_job_submit(struct pvr_render_ctx *ctx,
    struct pvr_winsys_render_submit_info submit_info;
    struct pvr_device *device = ctx->device;
    VkResult result;
+
+   /* GE8322 bring-up knob: write distinct markers into the VDM control
+    * stream at the given (comma separated, hex) dword offsets. The firmware
+    * masks marker values with 0xc1fffffc before dereferencing them, so the
+    * markers are chosen inside that mask; an MMU fault naming the marker
+    * proves which stream offset the firmware reads as a pointer.
+    */
+   {
+      const char *env = getenv("PVR_MARK_STREAM_OFFS");
+      if (env) {
+         const struct pvr_sub_cmd *sub_cmd =
+            container_of(job, const struct pvr_sub_cmd, gfx.job);
+         struct pvr_csb *csb = (struct pvr_csb *)&sub_cmd->gfx.control_stream;
+         const char *p = env;
+         uint32_t marker_idx = 0;
+
+         while (*p) {
+            char *end;
+            unsigned long off = strtoul(p, &end, 16);
+
+            if (end == p)
+               break;
+            if ((off & 3) == 0) {
+               uint32_t marker = 0x40004000u + marker_idx * 0x1000u;
+               uint64_t rem = off;
+
+               list_for_each_entry (struct pvr_bo, bo, &csb->pvr_bo_list, link) {
+                  if (rem + 4 <= bo->bo->size) {
+                     ((uint32_t *)((uint8_t *)bo->bo->map + rem))[0] = marker;
+                     fprintf(stderr, "PVRMARK: stream[0x%lx] = 0x%08x\n",
+                             off, marker);
+                     break;
+                  }
+                  rem -= bo->bo->size;
+               }
+            }
+            marker_idx++;
+            p = (*end == ',') ? end + 1 : end;
+         }
+         fflush(stderr);
+      }
+   }
 
    pvr_render_job_ws_submit_info_init(ctx,
                                       job,
