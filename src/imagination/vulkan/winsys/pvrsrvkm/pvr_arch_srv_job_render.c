@@ -652,6 +652,8 @@ pvr_srv_geometry_cmd_stream_load(struct rogue_fwif_cmd_ta *const cmd,
    stream_ptr += pvr_cmd_length(CR_TE_PSG);
 
    regs->vdm_context_resume_task0_size = *stream_ptr;
+   if (getenv("PVR_ZERO_TA_PDS"))
+      regs->vdm_context_resume_task0_size = 0;
    stream_ptr += pvr_cmd_length(VDMCTRL_PDS_STATE0);
 
    regs->view_idx = *stream_ptr;

@@ -238,15 +238,21 @@ struct pvr_srv_bridge_disconnect_ret {
  ******************************************************************************/
 
 struct pvr_srv_bridge_getmulticoreinfo_cmd {
-   uint64_t *caps;
+   uint64_t caps;
    uint32_t caps_size;
 } PACKED;
 
+static_assert(sizeof(struct pvr_srv_bridge_getmulticoreinfo_cmd) == 12U,
+              "GETMULTICOREINFO command ABI");
+
 struct pvr_srv_bridge_getmulticoreinfo_ret {
-   uint64_t *caps;
+   uint64_t caps;
    enum pvr_srv_error error;
    uint32_t num_cores;
 } PACKED;
+
+static_assert(sizeof(struct pvr_srv_bridge_getmulticoreinfo_ret) == 16U,
+              "GETMULTICOREINFO return ABI");
 
 /******************************************************************************
    PVR_SRV_BRIDGE_SYNC_ALLOCSYNCPRIMITIVEBLOCK struct
@@ -557,11 +563,14 @@ struct pvr_srv_devmem_int_unmap_pmr_ret {
  ******************************************************************************/
 
 struct pvr_srv_phys_mem_import_dmabuf_cmd {
-   const char *name;
+   uint64_t name;
    int buffer_fd;
    uint32_t name_size;
    uint64_t flags;
 } PACKED;
+
+static_assert(sizeof(struct pvr_srv_phys_mem_import_dmabuf_cmd) == 24U,
+              "PHYSMEMIMPORTDMABUF command ABI");
 
 struct pvr_srv_phys_mem_import_dmabuf_ret {
    uint64_t align;

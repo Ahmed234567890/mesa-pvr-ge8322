@@ -309,6 +309,10 @@ pvr_process_graphics_cmd_for_view(struct pvr_device *device,
       fprintf(stderr, "PVRSTREAM[VDM] END\n");
    }
 
+   /* TEMP: run geometry only to isolate a TA stall from a TA/3D deadlock. */
+   if (getenv("PVR_TA_ONLY"))
+      job->run_frag = false;
+
    result = vk_sync_create(&device->vk,
                            &device->pdevice->ws->syncobj_type,
                            0U,

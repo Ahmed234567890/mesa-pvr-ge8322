@@ -277,12 +277,12 @@ VkResult pvr_srv_get_multicore_info(int fd,
                                     uint32_t *num_cores)
 {
    struct pvr_srv_bridge_getmulticoreinfo_cmd cmd = {
-      .caps = caps,
+      .caps = (uint64_t)(uintptr_t)caps,
       .caps_size = caps_size,
    };
 
    struct pvr_srv_bridge_getmulticoreinfo_ret ret = {
-      .caps = caps,
+      .caps = (uint64_t)(uintptr_t)caps,
       .error = PVR_SRV_ERROR_BRIDGE_CALL_FAILED,
    };
 
@@ -1076,7 +1076,7 @@ VkResult pvr_srv_physmem_import_dmabuf(int fd,
       .buffer_fd = buffer_fd,
       .flags = flags,
       .name_size = 0,
-      .name = NULL,
+      .name = 0,
    };
 
    struct pvr_srv_phys_mem_import_dmabuf_ret ret = {

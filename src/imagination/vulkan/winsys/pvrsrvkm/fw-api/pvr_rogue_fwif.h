@@ -424,6 +424,14 @@ static_assert(
    offsetof(struct rogue_fwif_cmd_2d, cmn) == 0U,
    "rogue_fwif_cmd_common must be the first member of rogue_fwif_cmd_2d");
 
+/* DM command layouts must match the DDK 1.18 firmware for BVNC 22.86.104.218
+ * (validated by the firmware's alignment-check table, see NEXT.md):
+ * RGXFWIF_CMDTA is 72 bytes with sGeomRegs at 16. */
+static_assert(sizeof(struct rogue_fwif_cmd_ta) == 72U,
+              "GE8322 DDK 1.18 TA command ABI mismatch");
+static_assert(offsetof(struct rogue_fwif_cmd_ta, regs) == 16U,
+              "GE8322 DDK 1.18 TA regs offset mismatch");
+
 static_assert(
    sizeof(struct rogue_fwif_cmd_2d) <= ROGUE_FWIF_DM_INDEPENDENT_KICK_CMD_SIZE,
    "kernel expects command size be increased to match current 2D command size");
@@ -491,6 +499,9 @@ struct rogue_fwif_cmd_compute {
 static_assert(
    offsetof(struct rogue_fwif_cmd_compute, cmn) == 0U,
    "rogue_fwif_cmd_common must be the first member of rogue_fwif_cmd_compute");
+
+static_assert(offsetof(struct rogue_fwif_cmd_compute, regs) == 8U,
+              "GE8322 DDK 1.18 CDM regs offset mismatch");
 
 static_assert(
    sizeof(struct rogue_fwif_cmd_compute) <=
