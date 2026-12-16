@@ -779,6 +779,9 @@ static void pvr_render_ctx_ws_static_state_init(
    pvr_csb_pack (q_dst, CR_VDM_CONTEXT_STATE_BASE, base) {
       base.addr = ctx->ctx_switch.vdm_state_bo->vma->dev_addr;
    }
+   /* TEMP: marker to prove whether the TA loads its context state at all. */
+   if (getenv("PVR_MARK_TA_CTX_ADDR"))
+      static_state->vdm_ctx_state_base_addr = PVR_DEV_ADDR(0x66666000).addr;
 
    if (getenv("PVR_SET_RESUME_ADDR"))
       static_state->vdm_ctx_state_resume_addr =

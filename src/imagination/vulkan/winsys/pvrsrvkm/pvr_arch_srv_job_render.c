@@ -882,6 +882,17 @@ static void srv_fragment_cmd_init(struct rogue_fwif_cmd_3d *cmd,
    uint32_t ext_stream_offset;
 
    memset(cmd, 0, sizeof(*cmd));
+   if (getenv("PVR_DUMP_SIZES")) {
+      fprintf(stderr,
+              "PVRDBG[sz]: cmd_ta=%zu (geom regs@%zu) cmd_3d=%zu (3d regs@%zu) "
+              "cmd_compute=%zu (cdm regs@%zu)\n",
+              sizeof(struct rogue_fwif_cmd_ta),
+              offsetof(struct rogue_fwif_cmd_ta, regs),
+              sizeof(struct rogue_fwif_cmd_3d),
+              offsetof(struct rogue_fwif_cmd_3d, regs),
+              sizeof(struct rogue_fwif_cmd_compute),
+              offsetof(struct rogue_fwif_cmd_compute, regs));
+   }
 
    cmd->cmd_shared.cmn.frame_num = frame_num;
 
