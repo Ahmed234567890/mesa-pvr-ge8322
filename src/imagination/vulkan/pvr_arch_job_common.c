@@ -364,6 +364,12 @@ void pvr_arch_setup_tiles_in_flight(
 
    /* Maximum available partition space for partitions of this size. */
    max_partitions = PVR_GET_FEATURE_VALUE(dev_info, max_partitions, 0);
+   /* GE8322 bring-up: the device feature table value is a placeholder copied
+    * from GE8300, so allow overriding it to find the real value.
+    */
+   if (getenv("PVR_MAX_PARTITIONS"))
+      max_partitions =
+         (uint32_t)strtoul(getenv("PVR_MAX_PARTITIONS"), NULL, 0);
    usable_partition_size = MIN2(dev_runtime_info->total_reserved_partition_size,
                                 partition_size * max_partitions);
 
