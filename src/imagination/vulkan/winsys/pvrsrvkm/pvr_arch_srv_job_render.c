@@ -821,10 +821,19 @@ pvr_srv_fragment_cmd_stream_load(struct rogue_fwif_cmd_3d *const cmd,
    stream_ptr += pvr_cmd_length(CR_ISP_STENCIL_LOAD_BASE);
 
    STATIC_ASSERT(ARRAY_SIZE(regs->pbe_word) == 8U);
-   STATIC_ASSERT(ARRAY_SIZE(regs->pbe_word[0]) == 3U);
+   STATIC_ASSERT(ARRAY_SIZE(regs->pbe_word[0]) == 2U);
    STATIC_ASSERT(sizeof(regs->pbe_word[0][0]) == sizeof(uint64_t));
-   memcpy(regs->pbe_word, stream_ptr, sizeof(regs->pbe_word));
-   stream_ptr += 8U * 3U * 2U;
+   /* The KMD stream carries three words per render target; the firmware's
+    * 3D command only stores the first two.
+    */
+   for (uint32_t t = 0; t < ARRAY_SIZE(regs->pbe_word); t++) {
+      for (uint32_t w = 0; w < ARRAY_SIZE(regs->pbe_word[t]); w++) {
+         regs->pbe_word[t][w] = *(const uint64_t *)stream_ptr;
+         stream_ptr += 2U;
+      }
+      /* Third word per target is not stored by the 3D command. */
+      stream_ptr += 2U;
+   }
 
    regs->tpu_border_colour_table = *(const uint64_t *)stream_ptr;
    stream_ptr += pvr_cmd_length(CR_TPU_BORDER_COLOUR_TABLE_PDM);
@@ -864,6 +873,12 @@ pvr_srv_fragment_cmd_stream_load(struct rogue_fwif_cmd_3d *const cmd,
    regs->event_pixel_pds_info = *stream_ptr;
    stream_ptr += pvr_cmd_length(CR_EVENT_PIXEL_PDS_INFO);
 
+   /* The EOT PDS code segment lives at a fixed offset in the static PDS
+    * heap (uploaded once at device init); only the data segment is uploaded
+    * per job.
+    */
+   regs->event_pixel_pds_code = FWIF_PDS_HEAP_EOT_OFFSET_BYTES;
+
    regs->view_idx = *stream_ptr;
    stream_ptr++;
 
@@ -880,6 +895,10 @@ pvr_srv_fragment_cmd_stream_load(struct rogue_fwif_cmd_3d *const cmd,
       cmd->execute_count = *stream_ptr;
       stream_ptr++;
    }
+
+   /* The firmware polls until pds_bgnd_mirror matches pds_bgnd[0..1]. */
+   regs->pds_bgnd_mirror[0] = regs->pds_bgnd[0];
+   regs->pds_bgnd_mirror[1] = regs->pds_bgnd[1];
 
    assert((const uint8_t *)stream_ptr - stream <= stream_len);
    assert((const uint8_t *)stream_ptr - stream == main_stream_len);

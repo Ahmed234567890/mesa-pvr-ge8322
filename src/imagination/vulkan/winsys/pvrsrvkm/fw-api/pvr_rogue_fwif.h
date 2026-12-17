@@ -218,67 +218,78 @@ static_assert(
    "kernel expects command size be increased to match current TA command size");
 
 /**
- * \brief Configuration registers which need to be loaded by the firmware before
- * ISP can be started.
+ * \brief Configuration registers which need to be loaded by the firmware
+ * before a 3D job can be started.
+ *
+ * Layout verified against the DDK 1.18 firmware for BVNC 22.86.104.218:
+ *  - the firmware's 3D handler (FUN_c000e5a8) reads every field at exactly
+ *    these offsets,
+ *  - the firmware alignment-check table says RGXFWIF_CMD3D is 352 bytes with
+ *    s3DRegs at offset 16,
+ *  - the DDK 1.18 userspace server (libsrv_um.so) stores the 3D command size
+ *    as 0x160 and the render flags at cmd+0x150.
+ *
+ * Do not reorder: the firmware indexes this block by fixed offsets.
  */
 struct rogue_fwif_3d_regs {
-   /**
-    * All 32 bit values should be added in the top section. This then requires
-    * only a single alignas(8) to align all the 64 bit values in the second
-    * section.
+   /* 0x000: USC clear registers (the firmware programs them to the USC
+    * clear/pixel-output register block).
     */
+   uint32_t usc_clear_register[8];
+
+   /* 0x020 */
    uint32_t usc_pixel_output_ctrl;
 
-#define ROGUE_MAXIMUM_OUTPUT_REGISTERS_PER_PIXEL 8U
-   uint32_t usc_clear_register[ROGUE_MAXIMUM_OUTPUT_REGISTERS_PER_PIXEL];
-
+   /* 0x024 */
    uint32_t isp_bgobjdepth;
+
+   /* 0x028 */
    uint32_t isp_bgobjvals;
+
+   /* 0x02c */
    uint32_t isp_aa;
 
+   /* 0x030: programmed into RGX_CR_ISP_CTL (MMR 0x0f38). */
    uint32_t isp_ctl;
 
-
+   /* 0x034: pixel PDS sizes; folded into the PDS state register 0x1780. */
    uint32_t event_pixel_pds_info;
 
+   /* 0x038: pixel (EOT) PDS code address. */
+   uint32_t event_pixel_pds_code;
 
+   /* 0x03c */
    uint32_t view_idx;
 
-   uint32_t event_pixel_pds_data;
+   /* 0x040: pixel (EOT) PDS data address. */
+   uint64_t event_pixel_pds_data;
 
-   /* Only used when BRN 65101 present. */
-   uint32_t brn65101_event_pixel_pds_data;
-
-
-
-
-   /* All values below the alignas(8) must be 64 bit. */
-   alignas(8) uint64_t isp_scissor_base;
+   /* 0x048: ISP memory management bases. */
+   uint64_t isp_scissor_base;
    uint64_t isp_dbias_base;
    uint64_t isp_oclqry_base;
    uint64_t isp_zlsctl;
    uint64_t isp_zload_store_base;
    uint64_t isp_stencil_load_store_base;
 
-   /*
-    * Only used when feature FBCDC_ALGORITHM present and value < 3 or feature
-    * FB_CDC_V4 present. Additionally, BRNs 48754, 60227, 72310 and 72311 must
-    * not be present.
-    */
+   /* 0x078: PBE state, two 64-bit words per render target. */
+   uint64_t pbe_word[8][2];
 
-#define ROGUE_PBE_WORDS_REQUIRED_FOR_RENDERS 3U
-   uint64_t pbe_word[8U][ROGUE_PBE_WORDS_REQUIRED_FOR_RENDERS];
+   /* 0x0f8 */
    uint64_t tpu_border_colour_table;
-   uint64_t pds_bgnd[3U];
 
-   /* Only used when BRN 65101 present. */
-   uint64_t pds_bgnd_brn65101[3U];
+   /* 0x100: PDS background state. */
+   uint64_t pds_bgnd[3];
 
-   uint64_t pds_pr_bgnd[3U];
+   /* 0x118 */
+   uint64_t pds_pr_bgnd[3];
 
-
-
+   /* 0x130: the firmware polls until this equals pds_bgnd[0..1]. */
+   uint64_t pds_bgnd_mirror[2];
 };
+
+static_assert(sizeof(struct rogue_fwif_3d_regs) == 0x140U,
+              "GE8322 DDK 1.18 3D regs size mismatch");
 
 /**
  * \brief DM command for fragment processing phase of a render/3D operation.
@@ -296,7 +307,7 @@ struct rogue_fwif_cmd_3d {
    alignas(8) struct rogue_fwif_cmd_ta_3d_shared cmd_shared;
 
    alignas(8) struct rogue_fwif_3d_regs regs;
-   /** command control flags. */
+   /** command control flags (firmware reads them at cmd+0x150). */
    uint32_t flags;
    /** Stride IN BYTES for Z-Buffer in case of RTAs. */
    uint32_t zls_stride;
@@ -305,13 +316,24 @@ struct rogue_fwif_cmd_3d {
 
    /* Number of tiles to submit to GPU<N> before moving to GPU<N+1>. */
    uint32_t execute_count;
-
-   uint32_t padding;
 };
 
 static_assert(
    offsetof(struct rogue_fwif_cmd_3d, cmd_shared) == 0U,
    "rogue_fwif_cmd_ta_3d_shared must be the first member of rogue_fwif_cmd_3d");
+
+static_assert(offsetof(struct rogue_fwif_cmd_3d, regs) == 0x10U,
+              "GE8322 DDK 1.18 3D regs offset mismatch");
+static_assert(offsetof(struct rogue_fwif_cmd_3d, flags) == 0x150U,
+              "GE8322 DDK 1.18 3D flags offset mismatch");
+static_assert(offsetof(struct rogue_fwif_cmd_3d, zls_stride) == 0x154U,
+              "GE8322 DDK 1.18 3D zls stride offset mismatch");
+static_assert(offsetof(struct rogue_fwif_cmd_3d, sls_stride) == 0x158U,
+              "GE8322 DDK 1.18 3D sls stride offset mismatch");
+static_assert(offsetof(struct rogue_fwif_cmd_3d, execute_count) == 0x15cU,
+              "GE8322 DDK 1.18 3D execute count offset mismatch");
+static_assert(sizeof(struct rogue_fwif_cmd_3d) == 0x160U,
+              "GE8322 DDK 1.18 3D command ABI mismatch");
 
 static_assert(
    sizeof(struct rogue_fwif_cmd_3d) <= ROGUE_FWIF_DM_INDEPENDENT_KICK_CMD_SIZE,
