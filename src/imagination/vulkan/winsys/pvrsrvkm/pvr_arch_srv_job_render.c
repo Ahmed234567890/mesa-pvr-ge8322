@@ -910,7 +910,8 @@ pvr_srv_fragment_cmd_stream_load(struct rogue_fwif_cmd_3d *const cmd,
       memset(regs, 0, sizeof(*regs));
 
    /* GE8322 bring-up: poke raw u32 values into s3DRegs, e.g.
-    * PVR_3D_RAW=0x34=0x9300,0x30=0x1 . Offsets are relative to s3DRegs.
+    * PVR_3D_RAW=0x34=0x20000201 . Offsets are BYTE offsets relative to
+    * s3DRegs (must be 4-byte aligned).
     */
    if (getenv("PVR_3D_RAW")) {
       char *spec = strdup(getenv("PVR_3D_RAW"));
@@ -918,12 +919,17 @@ pvr_srv_fragment_cmd_stream_load(struct rogue_fwif_cmd_3d *const cmd,
       for (char *tok = strtok_r(spec, ",", &save); tok;
            tok = strtok_r(NULL, ",", &save)) {
          unsigned int off, val;
-         if (sscanf(tok, "%x=%x", &off, &val) == 2 && off < sizeof(*regs) / 4) {
-            ((uint32_t *)regs)[off] = val;
-            fprintf(stderr, "PVR3DRAW: regs[0x%x] = 0x%x\n", off, val);
+         if (sscanf(tok, "%x=%x", &off, &val) == 2 && off % 4 == 0 &&
+             off < sizeof(*regs)) {
+            *(uint32_t *)((uint8_t *)regs + off) = val;
+            fprintf(stderr, "PVR3DRAW: regs+0x%x = 0x%x\n", off, val);
+         } else {
+            fprintf(stderr, "PVR3DRAW: rejected '%s'\n", tok);
          }
       }
       free(spec);
+      fprintf(stderr, "PVR3DRAW: CMD3D+0x34 = 0x%08x\n",
+              *(const uint32_t *)((const uint8_t *)regs + 0x34));
    }
 
    return main_stream_len;
