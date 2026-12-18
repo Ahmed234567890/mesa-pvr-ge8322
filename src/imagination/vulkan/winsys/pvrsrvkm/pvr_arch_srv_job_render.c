@@ -848,12 +848,14 @@ pvr_srv_fragment_cmd_stream_load(struct rogue_fwif_cmd_3d *const cmd,
    memcpy(regs->pds_pr_bgnd, stream_ptr, sizeof(regs->pds_pr_bgnd));
    stream_ptr += 3U * 2U;
 
-   STATIC_ASSERT(ARRAY_SIZE(regs->usc_clear_register) == 8U);
+   STATIC_ASSERT(ARRAY_SIZE(regs->usc_clear_register) == 4U);
    STATIC_ASSERT(sizeof(regs->usc_clear_register[0]) == sizeof(uint32_t));
-   memcpy(regs->usc_clear_register,
-          stream_ptr,
-          sizeof(regs->usc_clear_register));
-   stream_ptr += 8U;
+   /* The KMD stream still carries 8 clear words (all zero today); the
+    * firmware layout consumes only the first 4, so skip the rest.
+    */
+   for (uint32_t i = 0; i < ARRAY_SIZE(regs->usc_clear_register); i++)
+      regs->usc_clear_register[i] = stream_ptr[i];
+   stream_ptr += ROGUE_KMD_STREAM_USC_CLEAR_REGISTER_COUNT;
 
    regs->usc_pixel_output_ctrl = *stream_ptr;
    stream_ptr += pvr_cmd_length(CR_USC_PIXEL_OUTPUT_CTRL);

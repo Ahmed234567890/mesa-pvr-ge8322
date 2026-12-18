@@ -232,39 +232,37 @@ static_assert(
  * Do not reorder: the firmware indexes this block by fixed offsets.
  */
 struct rogue_fwif_3d_regs {
-   /* 0x000: USC clear registers (the firmware programs them to the USC
-    * clear/pixel-output register block).
-    */
-   uint32_t usc_clear_register[8];
-
-   /* 0x020 */
+   /* 0x000: USC pixel-output control (USC block 0x4070). */
    uint32_t usc_pixel_output_ctrl;
 
-   /* 0x024 */
+   /* 0x004: USC clear registers (USC block 0x4078..0x4090). */
+   uint32_t usc_clear_register[4];
+
+   /* 0x014 */
    uint32_t isp_bgobjdepth;
 
-   /* 0x028 */
+   /* 0x018 */
    uint32_t isp_bgobjvals;
 
-   /* 0x02c */
+   /* 0x01c */
    uint32_t isp_aa;
 
-   /* 0x030: programmed into RGX_CR_ISP_CTL (MMR 0x0f38). */
+   /* 0x020: programmed into RGX_CR_ISP_CTL (MMR 0x0f38). */
    uint32_t isp_ctl;
 
-   /* 0x034: pixel PDS sizes; folded into the PDS state register 0x1780. */
+   /* 0x024: pixel PDS sizes; folded into the PDS state register 0x1780. */
    uint32_t event_pixel_pds_info;
 
-   /* 0x038: pixel (EOT) PDS code address. */
+   /* 0x028: pixel (EOT) PDS code address. */
    uint32_t event_pixel_pds_code;
 
-   /* 0x03c */
+   /* 0x02c */
    uint32_t view_idx;
 
-   /* 0x040: pixel (EOT) PDS data address. */
+   /* 0x030: pixel (EOT) PDS data address. */
    uint64_t event_pixel_pds_data;
 
-   /* 0x048: ISP memory management bases. */
+   /* 0x038: ISP memory management bases. */
    uint64_t isp_scissor_base;
    uint64_t isp_dbias_base;
    uint64_t isp_oclqry_base;
@@ -272,24 +270,60 @@ struct rogue_fwif_3d_regs {
    uint64_t isp_zload_store_base;
    uint64_t isp_stencil_load_store_base;
 
-   /* 0x078: PBE state, two 64-bit words per render target. */
+   /* 0x068: PBE state, two 64-bit words per render target. */
    uint64_t pbe_word[8][2];
 
-   /* 0x0f8 */
+   /* 0x0e8 */
    uint64_t tpu_border_colour_table;
 
-   /* 0x100: PDS background state. */
+   /* 0x0f0: PDS background state. */
    uint64_t pds_bgnd[3];
 
-   /* 0x118 */
+   /* 0x108 */
    uint64_t pds_pr_bgnd[3];
 
-   /* 0x130: the firmware polls until this equals pds_bgnd[0..1]. */
+   /* 0x120: the firmware polls until this equals pds_bgnd[0..1]. */
    uint64_t pds_bgnd_mirror[2];
+
+   /* 0x130: reserved; keeps the block at 0x140 so the command flags
+    * land at command offset 0x150. */
+   uint64_t reserved[2];
 };
 
 static_assert(sizeof(struct rogue_fwif_3d_regs) == 0x140U,
               "GE8322 DDK 1.18 3D regs size mismatch");
+
+/* Offsets verified against the firmware 3D handler FUN_c000e5a8 (the
+ * firmware's s3DRegs base is this struct). Do not reorder.
+ */
+static_assert(offsetof(struct rogue_fwif_3d_regs, usc_pixel_output_ctrl) == 0x00U,
+              "3D regs usc_pixel_output_ctrl offset mismatch");
+static_assert(offsetof(struct rogue_fwif_3d_regs, usc_clear_register) == 0x04U,
+              "3D regs usc_clear_register offset mismatch");
+static_assert(offsetof(struct rogue_fwif_3d_regs, isp_bgobjdepth) == 0x14U,
+              "3D regs isp_bgobjdepth offset mismatch");
+static_assert(offsetof(struct rogue_fwif_3d_regs, isp_ctl) == 0x20U,
+              "3D regs isp_ctl offset mismatch");
+static_assert(offsetof(struct rogue_fwif_3d_regs, event_pixel_pds_info) == 0x24U,
+              "3D regs event_pixel_pds_info offset mismatch");
+static_assert(offsetof(struct rogue_fwif_3d_regs, event_pixel_pds_code) == 0x28U,
+              "3D regs event_pixel_pds_code offset mismatch");
+static_assert(offsetof(struct rogue_fwif_3d_regs, view_idx) == 0x2cU,
+              "3D regs view_idx offset mismatch");
+static_assert(offsetof(struct rogue_fwif_3d_regs, event_pixel_pds_data) == 0x30U,
+              "3D regs event_pixel_pds_data offset mismatch");
+static_assert(offsetof(struct rogue_fwif_3d_regs, isp_scissor_base) == 0x38U,
+              "3D regs isp_scissor_base offset mismatch");
+static_assert(offsetof(struct rogue_fwif_3d_regs, pbe_word) == 0x68U,
+              "3D regs pbe_word offset mismatch");
+static_assert(offsetof(struct rogue_fwif_3d_regs, tpu_border_colour_table) == 0xe8U,
+              "3D regs tpu_border_colour_table offset mismatch");
+static_assert(offsetof(struct rogue_fwif_3d_regs, pds_bgnd) == 0xf0U,
+              "3D regs pds_bgnd offset mismatch");
+static_assert(offsetof(struct rogue_fwif_3d_regs, pds_pr_bgnd) == 0x108U,
+              "3D regs pds_pr_bgnd offset mismatch");
+static_assert(offsetof(struct rogue_fwif_3d_regs, pds_bgnd_mirror) == 0x120U,
+              "3D regs pds_bgnd_mirror offset mismatch");
 
 /**
  * \brief DM command for fragment processing phase of a render/3D operation.
