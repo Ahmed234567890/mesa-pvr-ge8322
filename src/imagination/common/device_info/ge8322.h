@@ -77,7 +77,7 @@ static const struct pvr_device_features pvr_device_features_22_V_104_218 = {
 
    .common_store_size_in_dwords = 1024U * 4U * 4U, /* [GE8300] TODO */
    .fbcdc_algorithm = 3U, /* [DDK] */
-   .isp_max_tiles_in_flight = 4U, /* [GE8300] TODO */
+   .isp_max_tiles_in_flight = 7U, /* vendor reference enables 7 ISP pipes */
    .isp_samples_per_pixel = 1U, /* [GE8300] TODO */
    .max_instances_per_pds_task = 32U, /* [GE8300] TODO */
    .max_multisample = 4U, /* [GE8300] TODO */

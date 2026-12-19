@@ -2047,7 +2047,7 @@ static VkResult pvr_sub_cmd_gfx_job_init(const struct pvr_device_info *dev_info,
    }
 
    /* TODO: Enable pixel merging when it's safe to do. */
-   job->disable_pixel_merging = true;
+   job->disable_pixel_merging = false;
 
    return VK_SUCCESS;
 }
@@ -2476,7 +2476,7 @@ pvr_sub_cmd_gfx_geom_only_job_init(struct pvr_cmd_buffer *cmd_buffer,
    job->max_tiles_in_flight = 0U;
    job->frag_uses_atomic_ops = sub_cmd->frag_uses_atomic_ops;
    job->disable_compute_overlap = false;
-   job->disable_pixel_merging = true;
+   job->disable_pixel_merging = false;
    job->max_shared_registers = cmd_buffer->state.max_shared_regs;
 
    job->geometry_terminate = false;
