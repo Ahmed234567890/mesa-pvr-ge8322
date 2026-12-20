@@ -509,7 +509,9 @@ pvr_rt_rgn_headers_data_init(struct pvr_device *device,
                          device->heaps.rgn_hdr_heap,
                          rgn_headers_size * num_rt_datas,
                          ROGUE_CR_TE_PSGREGION_ADDR_BASE_ALIGNMENT,
-                         PVR_BO_ALLOC_FLAG_GPU_UNCACHED,
+                         PVR_BO_ALLOC_FLAG_GPU_UNCACHED |
+                            (getenv("PVR_DUMP_RGN") ?
+                                PVR_BO_ALLOC_FLAG_CPU_ACCESS : 0),
                          &rt_dataset->rgn_headers_bo);
    if (result != VK_SUCCESS)
       return result;
