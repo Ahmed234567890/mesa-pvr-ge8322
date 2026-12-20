@@ -100,6 +100,13 @@
 /** Use single core in a multi core setup. */
 #define ROGUE_FWIF_TAFLAGS_SINGLE_CORE 0x00000008UL
 
+/**
+ * Indicates that this TA is paired with a 3D command (same value as the
+ * frag DM \ref ROGUE_FWIF_RENDERFLAGS_PAIRED_TILES). The firmware's TA
+ * handler runs the paired-tile handshake when this bit is set.
+ */
+#define ROGUE_FWIF_TAFLAGS_PAIRED_TILES 0x00100000UL
+
 /** Enable Tile Region Protection for this TA. */
 #define ROGUE_FWIF_TAFLAGS_TRP 0x00000010UL
 
@@ -282,7 +289,10 @@ struct rogue_fwif_3d_regs {
    /* 0x108 */
    uint64_t pds_pr_bgnd[3];
 
-   /* 0x120: the firmware polls until this equals pds_bgnd[0..1]. */
+   /* 0x120: background mirror. FUN_c000e5a8 compares pds_bgnd[0..1]
+    * against these 64-bit words; on the normal 3D kick path the comparison
+    * result is overwritten before it is used.
+    */
    uint64_t pds_bgnd_mirror[2];
 
    /* 0x130: reserved; keeps the block at 0x140 so the command flags

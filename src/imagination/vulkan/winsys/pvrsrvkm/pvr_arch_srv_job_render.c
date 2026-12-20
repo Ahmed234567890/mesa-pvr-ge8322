@@ -781,6 +781,15 @@ srv_geometry_cmd_init(const struct pvr_winsys_render_submit_info *submit_info,
    if (state->flags.use_single_core)
       cmd->flags |= ROGUE_FWIF_TAFLAGS_SINGLE_CORE;
 
+   /* GE8322: the vendor UM sets the paired-tiles bit whenever the TA and 3D
+    * are submitted together. The firmware's TA handler gates a paired-tile
+    * handshake (0xcf800cf0/0xcf800cf8) on this bit; without it the 3D
+    * command that follows stalls before the ISP starts. PVR_NO_TA_PAIRED
+    * restores the old (bit-clear) behaviour for A/B testing.
+    */
+   if (!getenv("PVR_NO_TA_PAIRED"))
+      cmd->flags |= ROGUE_FWIF_TAFLAGS_PAIRED_TILES;
+
    cmd->partial_render_ta_3d_fence.ufo_addr.addr =
       pvr_srv_sync_prim_get_fw_addr(sync_prim);
    cmd->partial_render_ta_3d_fence.value = sync_prim->value;
@@ -898,7 +907,10 @@ pvr_srv_fragment_cmd_stream_load(struct rogue_fwif_cmd_3d *const cmd,
       stream_ptr++;
    }
 
-   /* The firmware polls until pds_bgnd_mirror matches pds_bgnd[0..1]. */
+   /* FUN_c000e5a8 compares pds_bgnd[0..1] with pds_bgnd_mirror. The
+    * comparison result is overwritten at c000ea6c on the normal 3D kick
+    * path, so this only matters for the alternate paths.
+    */
    regs->pds_bgnd_mirror[0] = regs->pds_bgnd[0];
    regs->pds_bgnd_mirror[1] = regs->pds_bgnd[1];
 
