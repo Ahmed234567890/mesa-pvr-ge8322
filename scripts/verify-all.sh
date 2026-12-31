@@ -4,7 +4,7 @@
 # Usage:
 #   scripts/verify-all.sh
 #   FULL=1 scripts/verify-all.sh
-#   ADB_SERIAL=192.168.1.16:5555 scripts/verify-all.sh
+#   ADB_SERIAL=<device-serial> scripts/verify-all.sh
 #
 # The device writes its own log to /data/local/tmp/verify-all.log and the host
 # pulls it afterwards.  That way a Wi-Fi ADB drop under load loses the console
@@ -19,7 +19,7 @@ fi
 : "${ADB_SERIAL:?Set ADB_SERIAL, or connect one device with adb connect}"
 
 ROOT=$(cd -- "$(dirname -- "$0")/.." && pwd)
-OUT_DIR=${OUT_DIR:-/tmp/opencode}
+OUT_DIR=${OUT_DIR:-/tmp/mesa-pvr-logs}
 FULL=${FULL:-0}
 DEV_LOG=/data/local/tmp/verify-all.log
 LOG="$OUT_DIR/verify-all-$(date +%Y%m%d-%H%M%S).log"

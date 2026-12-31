@@ -7,10 +7,12 @@ GE8322 (BVNC `22.86.104.218`), targeting the Samsung Galaxy A03 Core
 > **Status:** experimental, incomplete Mesa `pvr` bring-up. A local Mesa
 > adaptation can load the GE8322 ICD, enumerate the device, create a Vulkan
 > device, and create the dummy HWRT dataset through the vendor DDK 1.18
-> `pvrsrvkm` bridge. It is **not yet a working renderer**: Mesa queue submit
-> fails with `EINVAL`, and Mesa `vkcube` fails during swapchain setup with
-> `EINVAL`. Do not interpret the driver's reported conformance version as a
-> conformance-test result.
+> `pvrsrvkm` bridge. As of 2026-12-31, local offscreen Vulkan triangle draws
+> produce visible full-frame pixel output on GE8322 (simple test cases only).
+> It is **still not a working renderer** overall: clears, WSI/swapchain
+> presentation, desktop/compositor paths, games, and OpenGL/Zink remain
+> unproven or broken. Do not interpret the driver's reported conformance
+> version as a conformance-test result.
 >
 > The separate vendor-HAL Vulkan bridge in [bridge/](bridge/) is a distinct,
 > working path: its `pvr-smoke` succeeds and its `vkcube` presents through

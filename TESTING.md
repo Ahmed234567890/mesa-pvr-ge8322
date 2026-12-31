@@ -15,7 +15,7 @@ readiness or Vulkan conformance.
 | Dummy HWRT dataset, RGXTA3D func 16 | Pass; kernel returns handles `0x53` and `0x54` in the captured run | Vendor func 16 captures succeeded |
 | Queue submit | Fail: RGXTQ func 3 ioctl returns `-1`, `errno=22` (`EINVAL`); `pvr-smoke` reports `vkQueueSubmit` failure `-4` | Vendor bridge `pvr-smoke` has passed on its supported path |
 | `vkcube` on Termux:X11 `:1` | Fail: swapchain ioctl ID 11 / func 2 returns `EINVAL`; aborts before verified rendering | Pass; visible cube verified |
-| Render/readback | No successful Mesa submission/readback verified | Vendor clear-only render/readback passed; not a Mesa result |
+| Render/readback | Partial: offscreen Vulkan triangle draws produce full-frame pixel coverage on 64x64/128x128/256x256 (2026-12-31, local Mesa build). Clear-only linear-image path still not working. | Vendor clear-only render/readback passed; not a Mesa result |
 | Full `vkmark` suite | Not run: Mesa queue-submit and swapchain paths are blocked | Pass; score 60, each scene 60 FPS with FIFO/vsync |
 | OpenGL ES pbuffer | Zink starts but caps at GL 2.1 (vendor ICD has no `VK_EXT_transform_feedback`) and crashes on the first draw | Pass via libhybris + vendor EGL/GLES; GE8322 renderer, GLES 3.2, readback `64 128 191 255` |
 | OpenGL ES X11 smoke probe | Mesa path not tested | Pass via libhybris + vendor EGL/GLES; GE8322 renderer, X window visible, readback `64 128 191 255` |
@@ -51,7 +51,7 @@ not lose the results.
 ```sh
 scripts/verify-all.sh
 FULL=1 scripts/verify-all.sh          # adds glmark2
-ADB_SERIAL=192.168.1.16:5555 scripts/verify-all.sh
+ADB_SERIAL=<device-serial> scripts/verify-all.sh
 ```
 
 When `ADB_SERIAL` is unset the driver uses the only device `adb devices`
@@ -88,7 +88,7 @@ With `FULL=1` the current matrix is **37/37 PASS, 0 FAIL, 1 XFAIL** (the default
 run is **34/34 PASS, 0 FAIL, 1 XFAIL**; `FULL=1` adds the 1080p H.264 and HEVC
 VA-API decodes and the one-shot `glmark2`). Checks that are tracked as known
 limitations report `XFAIL` and do not fail the run. Logs are written under
-`/tmp/opencode/`, never into the repository.
+`/tmp/mesa-pvr-logs/`, never into the repository.
 
 
 ## Evidence and reproduction
@@ -96,12 +96,12 @@ limitations report `XFAIL` and do not fail the run. Logs are written under
 The original device logs are local research artifacts and are not included in
 this repository. Relevant host-side logs from the test session were:
 
-- `/tmp/opencode/mesa-hwrt2-retry.log` — Mesa `vulkaninfo --summary`; shows
+- `/tmp/mesa-pvr-logs/mesa-hwrt2-retry.log` — Mesa `vulkaninfo --summary`; shows
   dummy HWRT creation and device enumeration.
-- `/tmp/opencode/pvr-smoke-mesa.log` — Mesa `pvr-smoke`; shows successful device
+- `/tmp/mesa-pvr-logs/pvr-smoke-mesa.log` — Mesa `pvr-smoke`; shows successful device
   creation followed by RGXTQ func 3 `EINVAL` and failed queue submission.
-- `/tmp/opencode/vkcube-mesa2.log` — Mesa `vkcube`; selects Xlib then segfaults.
-- `/tmp/opencode/pvr-renderpass-clear-trace.log` — vendor-HAL clear-only
+- `/tmp/mesa-pvr-logs/vkcube-mesa2.log` — Mesa `vkcube`; selects Xlib then segfaults.
+- `/tmp/mesa-pvr-logs/pvr-renderpass-clear-trace.log` — vendor-HAL clear-only
   capture; do not use as evidence of Mesa rendering.
 
 On the test phone, with the Mesa ICD deployed in the approved
@@ -209,7 +209,43 @@ this repository. With Termux:X11 `:1`, the vendor-HAL ICD, XCB winsys, a
 
 This vendor score is capped by the selected FIFO/vsync mode and 60 Hz display;
 it is not a peak-throughput measurement and is not a Mesa result. The host log
-is `/tmp/opencode/phone-vendor-vkmark-full.log` and is not part of the repo.
+is `/tmp/mesa-pvr-logs/phone-vendor-vkmark-full.log` and is not part of the repo.
+
+## 2026-12-31 local Mesa pvr 3D draw milestone (offscreen)
+
+This is a separate, later local bring-up result for the **Mesa `pvr`** path
+(not the vendor-HAL bridge). It does not supersede the queue-submit/WSI
+blockers above; it records the first verified visible 3D pixel output from the
+local Mesa GE8322 work.
+
+Environment (sanitized): SM-A032F / GE8322 BVNC 22.86.104.218, Debian recovery
+boot on device, local Mesa `pvr` build deployed as a test ICD, and
+`PVR_I_WANT_A_BROKEN_VULKAN_DRIVER=1`.
+
+| Test | Result |
+|---|---|
+| Offscreen Vulkan triangle 64x64 (`tri_color`) | Pass; full-frame coverage (`bbox=(0,0)-(63,63)`, 4096/4096 pixels changed) |
+| Offscreen Vulkan triangle 128x128 (`tri_color`) | Pass; full-frame coverage (`bbox=(0,0)-(127,127)`, 16384/16384) |
+| Offscreen Vulkan triangle 256x256 (`tri_color`) | Pass; full-frame coverage (`bbox=(0,0)-(255,255)`, 65536/65536) |
+| Offscreen linear-image triangle (`vk-tri-linear`, 64x64) | Pass; command completed and produced a PPM image |
+| Clear-only linear-image (`clear_only` / `clear_red`) | Not working yet; no visible pixel change observed |
+| `vkcube --wsi display` | Segfault during display WSI setup on this device; also reproduced with the default system Vulkan stack, so not treated as a Mesa 3D-draw regression signal |
+
+### Fixes behind this milestone
+
+- PPP terminate clip used a 32px block size for all cores; GE8322 is a
+  16x16-tile core and needs 16px terminate blocks (matching the dynamic
+  region-clip path). The 32px value halved the terminated region on GE8322.
+- Fragment `event_pixel_pds_code` defaulted to PDS heap EOT offset `0x80`,
+  which produced no pixel output on GE8322. Programming `0x201` (addr 0x200,
+  bit 0 set) produced output; the static EOT PDS code is mirrored at `0x200`.
+
+### Interpretation
+
+This proves basic Mesa `pvr` 3D draw/pixel output on GE8322 for simple
+offscreen triangle cases. It does **not** prove correct clears, swapchain
+presentation, desktop rendering, OpenGL/Zink, game compatibility, stability, or
+performance.
 
 ## What works, what does not, and what remains unverified
 

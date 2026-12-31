@@ -170,7 +170,7 @@ inside the armhf chroot. The OpenMAX headers are standard AOSP headers
 cd encoders
 ./fetch-omx-headers.sh
 CXX=/path/to/arm-none-linux-gnueabihf-g++ \
-SERIAL=192.168.1.16:46767 \
+SERIAL=<device-serial> \
 ./build-omx-enc.sh
 ```
 
