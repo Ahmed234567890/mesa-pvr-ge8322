@@ -887,8 +887,12 @@ pvr_srv_fragment_cmd_stream_load(struct rogue_fwif_cmd_3d *const cmd,
    /* The EOT PDS code segment lives at a fixed offset in the static PDS
     * heap (uploaded once at device init); only the data segment is uploaded
     * per job.
+    *
+    * GE8322 (BXS-4-64/S8XE): default 0x80 (PDS offset 128) produces no pixel
+    * output on this core. Vendor-observed value 0x201 (addr 0x200, bit0 set)
+    * works; the EOT code is mirrored at 0x200 in the static PDS carveout.
     */
-   regs->event_pixel_pds_code = FWIF_PDS_HEAP_EOT_OFFSET_BYTES;
+   regs->event_pixel_pds_code = 0x201;
 
    regs->view_idx = *stream_ptr;
    stream_ptr++;

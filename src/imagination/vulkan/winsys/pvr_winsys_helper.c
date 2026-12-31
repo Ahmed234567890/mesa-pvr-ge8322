@@ -253,7 +253,7 @@ VkResult pvr_winsys_helper_allocate_static_memory(
                                       heap_alloc_carveout,
                                       usc_heap,
                                       usc_heap->static_data_carveout_addr,
-                                      pds_heap->static_data_carveout_size,
+                                      usc_heap->static_data_carveout_size,
                                       usc_heap->page_size,
                                       &usc_vma);
    if (result != VK_SUCCESS)
@@ -323,6 +323,18 @@ pvr_setup_static_pixel_event_program(uint8_t *const pds_ptr,
                                 (uint32_t *)&pds_ptr[pds_eot_offset_in_bytes],
                                 PDS_GENERATE_CODE_SEGMENT,
                                 NULL);
+
+   /* GE8322: also place the same EOT PDS code at 0x200. The GE8322 firmware
+    * expects event_pixel_pds_code=0x201 (addr 0x200, bit0 set) to produce pixel
+    * output; the DDK default 0x80 does not. Mirror the code so 0x201 is valid.
+    */
+   {
+      struct pvr_pds_event_program p2 = { 0 };
+      pvr_pds_generate_pixel_event(&p2,
+                                   (uint32_t *)&pds_ptr[0x200],
+                                   PDS_GENERATE_CODE_SEGMENT,
+                                   NULL);
+   }
 }
 
 VkResult
