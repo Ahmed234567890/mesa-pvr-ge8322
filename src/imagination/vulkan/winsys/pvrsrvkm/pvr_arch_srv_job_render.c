@@ -470,32 +470,6 @@ VkResult PVR_PER_ARCH(srv_render_target_dataset_create)(
    hwrt_reservation =
       ((struct pvr_srv_winsys_vma *)hwrt_resv_vma)->reservation;
 
-   /* PVRDBG: dump every address array that the kernel validates with
-    * ValidatePMAddrs(), plus the reservation handle. All entries must either
-    * be zero or have addr >> 37 < 5 for RGXCreateHWRTDataSet2() to accept them.
-    */
-   fprintf(stderr,
-           "PVRDBG[arch]: hwrt2 payload res=0x%llx res_size=0x%llx "
-           "free_lists=0x%llx/0x%llx max_pages=%u/%u\n"
-           "PVRDBG[arch]:   mlist[0]=0x%llx mlist[1]=0x%llx "
-           "rtc=0x%llx rgn[0]=0x%llx rgn[1]=0x%llx "
-           "tail=0x%llx vheap=0x%llx\n",
-           (unsigned long long)(uintptr_t)hwrt_reservation,
-           (unsigned long long)hwrt_resv_size,
-           (unsigned long long)free_lists[0],
-           (unsigned long long)free_lists[1],
-           srv_local_free_list->max_num_pages,
-           srv_local_free_list->parent ?
-              srv_local_free_list->parent->max_num_pages : 0,
-           (unsigned long long)pm_mlist_addrs[0].addr,
-           (unsigned long long)pm_mlist_addrs[1].addr,
-           (unsigned long long)create_info->rtc_dev_addr.addr,
-           (unsigned long long)rgn_header_addrs[0].addr,
-           (unsigned long long)rgn_header_addrs[1].addr,
-           (unsigned long long)create_info->tpc_dev_addr.addr,
-           (unsigned long long)create_info->vheap_table_dev_addr.addr);
-   fflush(stderr);
-
    result = pvr_srv_rgx_create_hwrt_dataset(
       ws->render_fd,
       pvr_rogue_get_cr_multisamplectl_val(create_info->samples, true),
@@ -530,15 +504,6 @@ VkResult PVR_PER_ARCH(srv_render_target_dataset_create)(
 
    srv_rt_dataset->rt_datas[0].handle = handles[0];
    srv_rt_dataset->rt_datas[1].handle = handles[1];
-
-   fprintf(stderr,
-           "PVRDBG[arch]: hwrt handles=0x%llx/0x%llx free_lists=0x%llx/0x%llx "
-           "res=0x%llx\n",
-           (unsigned long long)handles[0], (unsigned long long)handles[1],
-           (unsigned long long)free_lists[0],
-           (unsigned long long)free_lists[1],
-           (unsigned long long)(uintptr_t)hwrt_reservation);
-   fflush(stderr);
 
    for (uint32_t i = 0; i < ARRAY_SIZE(srv_rt_dataset->rt_datas); i++) {
       srv_rt_dataset->rt_datas[i].sync_prim = pvr_srv_sync_prim_alloc(srv_ws);
@@ -619,16 +584,6 @@ pvr_srv_geometry_cmd_stream_load(struct rogue_fwif_cmd_ta *const cmd,
                                  const uint32_t stream_len,
                                  const struct pvr_device_info *const dev_info)
 {
-   if (getenv("PVR_DUMP_STREAM") && stream && stream_len) {
-      fprintf(stderr, "PVRSTREAM[KMD] %u bytes:\n", stream_len);
-      for (uint32_t i = 0; i < stream_len; i += 16) {
-         fprintf(stderr, "%04x:", i);
-         for (uint32_t j = i; j < i + 16 && j < stream_len; j++)
-            fprintf(stderr, " %02x", stream[j]);
-         fprintf(stderr, "\n");
-      }
-   }
-
    const uint32_t *stream_ptr = (const uint32_t *)stream;
    struct rogue_fwif_ta_regs *const regs = &cmd->regs;
    uint32_t main_stream_len =
@@ -637,9 +592,6 @@ pvr_srv_geometry_cmd_stream_load(struct rogue_fwif_cmd_ta *const cmd,
    stream_ptr += pvr_cmd_length(KMD_STREAM_HDR);
 
    regs->vdm_ctrl_stream_base = *(const uint64_t *)stream_ptr;
-   /* TEMP: invalid marker to prove whether the TA fetches the stream at all. */
-   if (getenv("PVR_MARK_VDM_STREAM"))
-      regs->vdm_ctrl_stream_base = UINT64_C(0x44444000);
    stream_ptr += pvr_cmd_length(CR_VDM_CTRL_STREAM_BASE);
 
    regs->tpu_border_colour_table = *(const uint64_t *)stream_ptr;
@@ -652,8 +604,6 @@ pvr_srv_geometry_cmd_stream_load(struct rogue_fwif_cmd_ta *const cmd,
    stream_ptr += pvr_cmd_length(CR_TE_PSG);
 
    regs->vdm_context_resume_task0_size = *stream_ptr;
-   if (getenv("PVR_ZERO_TA_PDS"))
-      regs->vdm_context_resume_task0_size = 0;
    stream_ptr += pvr_cmd_length(VDMCTRL_PDS_STATE0);
 
    regs->view_idx = *stream_ptr;
@@ -675,50 +625,9 @@ pvr_srv_geometry_cmd_stream_load(struct rogue_fwif_cmd_ta *const cmd,
     * control value is 0x9300.
     */
    regs->tpu = 0x9300U;
-   if (getenv("PVR_TA_PDS_CTRL"))
-      regs->tpu = (uint32_t)strtoul(getenv("PVR_TA_PDS_CTRL"), NULL, 0);
 
    assert((const uint8_t *)stream_ptr - stream <= stream_len);
    assert((const uint8_t *)stream_ptr - stream == main_stream_len);
-
-   /* GE8322 bring-up knob: zero every TA register value carried by the DM
-    * command. If the TA completes with all of them zero, one of them is the
-    * field wedging it and can be bisected back in.
-    */
-   if (getenv("PVR_ZERO_TA_REGS")) {
-      uint64_t stream_base = regs->vdm_ctrl_stream_base;
-      uint64_t border_table = regs->tpu_border_colour_table;
-      uint32_t ppp = regs->ppp_ctrl;
-      uint32_t te = regs->te_psg;
-      uint32_t resume_size = regs->vdm_context_resume_task0_size;
-      uint32_t view = regs->view_idx;
-      const char *keep = getenv("PVR_KEEP_TA_REG");
-
-      regs->vdm_ctrl_stream_base = 0;
-      regs->tpu_border_colour_table = 0;
-      regs->ppp_ctrl = 0;
-      regs->te_psg = 0;
-      regs->vdm_context_resume_task0_size = 0;
-      regs->view_idx = 0;
-      regs->tpu = 0;
-
-      if (keep) {
-         if (strstr(keep, "stream"))
-            regs->vdm_ctrl_stream_base = stream_base;
-         if (strstr(keep, "border"))
-            regs->tpu_border_colour_table = border_table;
-         if (strstr(keep, "ppp"))
-            regs->ppp_ctrl = ppp;
-         if (strstr(keep, "te"))
-            regs->te_psg = te;
-         if (strstr(keep, "resume"))
-            regs->vdm_context_resume_task0_size = resume_size;
-         if (strstr(keep, "view"))
-            regs->view_idx = view;
-      }
-      fprintf(stderr, "PVRZERO: TA regs zeroed, kept: %s\n",
-              keep ? keep : "(none)");
-   }
 
    return main_stream_len;
 }
@@ -784,18 +693,13 @@ srv_geometry_cmd_init(const struct pvr_winsys_render_submit_info *submit_info,
    /* GE8322: the vendor UM sets the paired-tiles bit whenever the TA and 3D
     * are submitted together. The firmware's TA handler gates a paired-tile
     * handshake (0xcf800cf0/0xcf800cf8) on this bit; without it the 3D
-    * command that follows stalls before the ISP starts. PVR_NO_TA_PAIRED
-    * restores the old (bit-clear) behaviour for A/B testing.
+    * command that follows stalls before the ISP starts.
     */
-   if (!getenv("PVR_NO_TA_PAIRED"))
-      cmd->flags |= ROGUE_FWIF_TAFLAGS_PAIRED_TILES;
+   cmd->flags |= ROGUE_FWIF_TAFLAGS_PAIRED_TILES;
 
    cmd->partial_render_ta_3d_fence.ufo_addr.addr =
       pvr_srv_sync_prim_get_fw_addr(sync_prim);
    cmd->partial_render_ta_3d_fence.value = sync_prim->value;
-   /* TEMP: make the 3D's wait on the TA fence a no-op. */
-   if (getenv("PVR_FENCE_READY"))
-      cmd->partial_render_ta_3d_fence.value = 0;
 }
 
 static uint32_t
@@ -921,35 +825,6 @@ pvr_srv_fragment_cmd_stream_load(struct rogue_fwif_cmd_3d *const cmd,
    assert((const uint8_t *)stream_ptr - stream <= stream_len);
    assert((const uint8_t *)stream_ptr - stream == main_stream_len);
 
-   /* GE8322 bring-up: zero the whole 3D register block to find out whether
-    * the 3D lockup depends on the command content at all.
-    */
-   if (getenv("PVR_ZERO_3D_REGS"))
-      memset(regs, 0, sizeof(*regs));
-
-   /* GE8322 bring-up: poke raw u32 values into s3DRegs, e.g.
-    * PVR_3D_RAW=0x34=0x20000201 . Offsets are BYTE offsets relative to
-    * s3DRegs (must be 4-byte aligned).
-    */
-   if (getenv("PVR_3D_RAW")) {
-      char *spec = strdup(getenv("PVR_3D_RAW"));
-      char *save = NULL;
-      for (char *tok = strtok_r(spec, ",", &save); tok;
-           tok = strtok_r(NULL, ",", &save)) {
-         unsigned int off, val;
-         if (sscanf(tok, "%x=%x", &off, &val) == 2 && off % 4 == 0 &&
-             off < sizeof(*regs)) {
-            *(uint32_t *)((uint8_t *)regs + off) = val;
-            fprintf(stderr, "PVR3DRAW: regs+0x%x = 0x%x\n", off, val);
-         } else {
-            fprintf(stderr, "PVR3DRAW: rejected '%s'\n", tok);
-         }
-      }
-      free(spec);
-      fprintf(stderr, "PVR3DRAW: CMD3D+0x34 = 0x%08x\n",
-              *(const uint32_t *)((const uint8_t *)regs + 0x34));
-   }
-
    return main_stream_len;
 }
 
@@ -984,17 +859,6 @@ static void srv_fragment_cmd_init(struct rogue_fwif_cmd_3d *cmd,
    uint32_t ext_stream_offset;
 
    memset(cmd, 0, sizeof(*cmd));
-   if (getenv("PVR_DUMP_SIZES")) {
-      fprintf(stderr,
-              "PVRDBG[sz]: cmd_ta=%zu (geom regs@%zu) cmd_3d=%zu (3d regs@%zu) "
-              "cmd_compute=%zu (cdm regs@%zu)\n",
-              sizeof(struct rogue_fwif_cmd_ta),
-              offsetof(struct rogue_fwif_cmd_ta, regs),
-              sizeof(struct rogue_fwif_cmd_3d),
-              offsetof(struct rogue_fwif_cmd_3d, regs),
-              sizeof(struct rogue_fwif_cmd_compute),
-              offsetof(struct rogue_fwif_cmd_compute, regs));
-   }
 
    cmd->cmd_shared.cmn.frame_num = frame_num;
 
@@ -1123,10 +987,6 @@ VkResult PVR_PER_ARCH(srv_winsys_render_submit)(
    if (submit_info->geometry.flags.is_first_geometry) {
       frag_to_geom_fence_count = 1;
       frag_to_geom_fence_value = current_sync_value;
-      /* GE8322 bring-up: drop the 3D's wait on the TA's partial-render
-       * fence to test whether the pending TA UPDATE deadlocks the queue. */
-      if (getenv("PVR_PR_WAIT_OFF"))
-         frag_to_geom_fence_count = 0;
    }
 
    /* Geometery is always kicked */
@@ -1179,9 +1039,8 @@ VkResult PVR_PER_ARCH(srv_winsys_render_submit)(
                                         /* Always kick the TA. */
                                         true,
                                         /* Always kick a PR. */
-                                        getenv("PVR_KICK_TA_ONLY") == NULL,
-                                        getenv("PVR_KICK_TA_ONLY") == NULL &&
-                                           submit_info->has_fragment_job,
+                                        true,
+                                        submit_info->has_fragment_job,
                                         false,
                                         0,
                                         rt_data_handle,

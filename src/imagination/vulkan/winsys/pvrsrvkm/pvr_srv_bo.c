@@ -34,7 +34,6 @@
 #include "pvr_srv.h"
 #include "pvr_srv_bo.h"
 
-#define PVR_BO_DBG(...) fprintf(stderr, "PVRDBG[bo]: " __VA_ARGS__)
 #include "pvr_srv_bridge.h"
 #include "pvr_types.h"
 #include "pvr_winsys_helper.h"
@@ -385,16 +384,6 @@ VkResult pvr_srv_heap_alloc_carveout(struct pvr_winsys_heap *heap,
       goto err_out;
    }
 
-   PVR_BO_DBG("carveout: addr=0x%llx size=0x%llx align=0x%llx base=0x%llx "
-              "carveout_addr=0x%llx carveout_size=0x%llx page=0x%llx\n",
-              (unsigned long long)carveout_dev_addr.addr,
-              (unsigned long long)size,
-              (unsigned long long)alignment,
-              (unsigned long long)heap->base_addr.addr,
-              (unsigned long long)heap->static_data_carveout_addr.addr,
-              (unsigned long long)heap->static_data_carveout_size,
-              (unsigned long long)ws->page_size);
-
    /* Just check address is correct and aligned, locking is not required as
     * user is responsible to provide a distinct address.
     */
@@ -402,7 +391,6 @@ VkResult pvr_srv_heap_alloc_carveout(struct pvr_winsys_heap *heap,
        carveout_dev_addr.addr + size >
           heap->base_addr.addr + heap->static_data_carveout_size ||
        carveout_dev_addr.addr & ((ws->page_size) - 1)) {
-      PVR_BO_DBG("carveout: bounds check failed\n");
       result = vk_error(NULL, VK_ERROR_INITIALIZATION_FAILED);
       goto err_vk_free_srv_vma;
    }
@@ -413,8 +401,6 @@ VkResult pvr_srv_heap_alloc_carveout(struct pvr_winsys_heap *heap,
                                      carveout_dev_addr,
                                      size,
                                      &srv_vma->reservation);
-   PVR_BO_DBG("carveout: reserve_addr -> %d reservation=0x%llx\n", result,
-              (unsigned long long)(uintptr_t)srv_vma->reservation);
    if (result != VK_SUCCESS)
       goto err_vk_free_srv_vma;
 
@@ -580,14 +566,8 @@ VkResult pvr_srv_winsys_vma_map(struct pvr_winsys_vma *vma,
       struct pvr_srv_winsys_heap *srv_heap = to_pvr_srv_winsys_heap(vma->heap);
 
       /* DEVMEMINT_RESERVATION2 mappings always cover the whole PMR. */
-      if (offset != 0 || vma->size != bo->size) {
-         PVR_BO_DBG("reservation2: unsupported partial map offset=0x%llx "
-                    "size=0x%llx vma_size=0x%llx bo_size=0x%llx\n",
-                    (unsigned long long)offset, (unsigned long long)size,
-                    (unsigned long long)vma->size,
-                    (unsigned long long)bo->size);
+      if (offset != 0 || vma->size != bo->size)
          return vk_error(NULL, VK_ERROR_MEMORY_MAP_FAILED);
-      }
 
       result = pvr_srv_int_map_pmr2(srv_ws->base.render_fd,
                                     srv_heap->server_heap,

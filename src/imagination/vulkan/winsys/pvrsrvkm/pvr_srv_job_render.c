@@ -159,13 +159,6 @@ VkResult pvr_srv_winsys_free_list_create(
    if (result != VK_SUCCESS)
       goto err_vk_free_srv_free_list;
 
-   fprintf(stderr,
-           "PVRDBG[srv]: free_list handle=0x%llx parent=0x%llx res=0x%llx\n",
-           (unsigned long long)srv_free_list->handle,
-           (unsigned long long)parent_handle,
-           (unsigned long long)(uintptr_t)srv_free_list_vma->reservation);
-   fflush(stderr);
-
    srv_free_list->base.ws = ws;
    srv_free_list->max_num_pages = max_num_pages;
 

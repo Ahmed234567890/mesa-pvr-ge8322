@@ -509,9 +509,7 @@ pvr_rt_rgn_headers_data_init(struct pvr_device *device,
                          device->heaps.rgn_hdr_heap,
                          rgn_headers_size * num_rt_datas,
                          ROGUE_CR_TE_PSGREGION_ADDR_BASE_ALIGNMENT,
-                         PVR_BO_ALLOC_FLAG_GPU_UNCACHED |
-                            (getenv("PVR_DUMP_RGN") ?
-                                PVR_BO_ALLOC_FLAG_CPU_ACCESS : 0),
+                         PVR_BO_ALLOC_FLAG_GPU_UNCACHED,
                          &rt_dataset->rgn_headers_bo);
    if (result != VK_SUCCESS)
       return result;
@@ -768,11 +766,6 @@ static void pvr_geom_state_stream_init(struct pvr_render_ctx *ctx,
                  value) {
       value.border_colour_table_address =
          device->border_color_table->table->vma->dev_addr;
-      /* GE8322 bring-up: poison the border colour table address with an
-       * unmapped marker to find out whether the TA dereferences it at all.
-       */
-      if (getenv("PVR_MARK_BORDER"))
-         value.border_colour_table_address = PVR_DEV_ADDR(0x44444000);
    }
    stream_ptr += pvr_cmd_length(CR_TPU_BORDER_COLOUR_TABLE_VDM);
 
@@ -1498,104 +1491,6 @@ VkResult pvr_arch_render_job_submit(struct pvr_render_ctx *ctx,
    struct pvr_winsys_render_submit_info submit_info;
    struct pvr_device *device = ctx->device;
    VkResult result;
-
-   /* GE8322 bring-up knob: write distinct markers into the VDM control
-    * stream at the given (comma separated, hex) dword offsets. The firmware
-    * masks marker values with 0xc1fffffc before dereferencing them, so the
-    * markers are chosen inside that mask; an MMU fault naming the marker
-    * proves which stream offset the firmware reads as a pointer.
-    */
-   {
-      const char *env = getenv("PVR_MARK_STREAM_OFFS");
-      const char *zero_tail = getenv("PVR_ZERO_STREAM_TAIL");
-      const char *pattern = getenv("PVR_STREAM_PATTERN");
-      const char *dump_vdm = getenv("PVR_DUMP_VDM");
-
-      if (env || zero_tail || pattern || dump_vdm) {
-         const struct pvr_sub_cmd *sub_cmd =
-            container_of(job, const struct pvr_sub_cmd, gfx.job);
-         struct pvr_csb *csb = (struct pvr_csb *)&sub_cmd->gfx.control_stream;
-         const char *p = env;
-         uint32_t marker_idx = 0;
-
-         while (p && *p) {
-            char *end;
-            unsigned long off = strtoul(p, &end, 16);
-
-            if (end == p)
-               break;
-            if ((off & 3) == 0) {
-               uint32_t marker = 0x40004000u + marker_idx * 0x1000u;
-               uint64_t rem = off;
-
-               list_for_each_entry (struct pvr_bo, bo, &csb->pvr_bo_list, link) {
-                  if (rem + 4 <= bo->bo->size) {
-                     ((uint32_t *)((uint8_t *)bo->bo->map + rem))[0] = marker;
-                     fprintf(stderr, "PVRMARK: stream[0x%lx] = 0x%08x\n",
-                             off, marker);
-                     break;
-                  }
-                  rem -= bo->bo->size;
-               }
-            }
-            marker_idx++;
-            p = (*end == ',') ? end + 1 : end;
-         }
-
-         /* Zero the unused tail of the stream BO so any firmware over-read
-          * past the last block sees zeros instead of stale data.
-          */
-         if (zero_tail && csb->next && csb->end > csb->next) {
-            size_t tail = (uint8_t *)csb->end - (uint8_t *)csb->next;
-
-            memset(csb->next, 0, tail);
-            fprintf(stderr,
-                    "PVRMARK: zeroed stream tail %zu bytes at bo off 0x%zx\n",
-                    tail,
-                    (size_t)((uint8_t *)csb->next - (uint8_t *)csb->start));
-         }
-
-         /* Overwrite the start of the stream with raw words: lets us test
-          * single VDM block encodings (e.g. "c0000000" = terminate).
-          */
-         {
-            if (pattern) {
-               struct pvr_bo *bo =
-                  list_first_entry(&csb->pvr_bo_list, struct pvr_bo, link);
-               uint32_t *dst = (uint32_t *)bo->bo->map;
-               const char *q = pattern;
-               uint32_t n = 0;
-
-               while (*q && (n + 1) * 4 <= bo->bo->size) {
-                  char *end;
-                  unsigned long word = strtoul(q, &end, 16);
-
-                  if (end == q)
-                     break;
-                  dst[n++] = (uint32_t)word;
-                  q = (*end == ',') ? end + 1 : end;
-               }
-               fprintf(stderr, "PVRMARK: stream pattern: %u words\n", n);
-            }
-         }
-
-         /* Hexdump the first 256 bytes of the VDM stream. */
-         if (dump_vdm) {
-            struct pvr_bo *bo =
-               list_first_entry(&csb->pvr_bo_list, struct pvr_bo, link);
-            const uint32_t *words = (const uint32_t *)bo->bo->map;
-            uint32_t n = MIN2(64, (uint32_t)(bo->bo->size / 4));
-
-            for (uint32_t i = 0; i < n; i += 8) {
-               fprintf(stderr, "VDM[%03x]:", i * 4);
-               for (uint32_t j = i; j < i + 8 && j < n; j++)
-                  fprintf(stderr, " %08x", words[j]);
-               fprintf(stderr, "\n");
-            }
-         }
-         fflush(stderr);
-      }
-   }
 
    pvr_render_job_ws_submit_info_init(ctx,
                                       job,

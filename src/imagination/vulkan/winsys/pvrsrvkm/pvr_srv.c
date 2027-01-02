@@ -54,8 +54,6 @@
 #include "vk_sync.h"
 #include "vk_sync_timeline.h"
 
-#define PVR_SRV_DBG(...) fprintf(stderr, "PVRDBG[srv]: " __VA_ARGS__)
-
 /* carveout_size can be 0 when no carveout is needed. carveout_address must
  * be 0 if carveout_size is 0.
  */
@@ -229,11 +227,9 @@ static VkResult pvr_srv_memctx_init(struct pvr_srv_winsys *srv_ws)
    uint32_t heap_count;
    VkResult result;
 
-   PVR_SRV_DBG("memctx: int_ctx_create\n");
    result = pvr_srv_int_ctx_create(srv_ws->base.render_fd,
                                    &srv_ws->server_memctx,
                                    &srv_ws->server_memctx_data);
-   PVR_SRV_DBG("memctx: int_ctx_create -> %d\n", result);
    if (result != VK_SUCCESS)
       return result;
 
@@ -241,7 +237,6 @@ static VkResult pvr_srv_memctx_init(struct pvr_srv_winsys *srv_ws)
    srv_ws->base.log2_page_size = util_logbase2(srv_ws->base.page_size);
 
    result = pvr_srv_get_heap_count(srv_ws->base.render_fd, &heap_count);
-   PVR_SRV_DBG("memctx: get_heap_count -> %d count=%u\n", result, heap_count);
    if (result != VK_SUCCESS)
       goto err_pvr_srv_int_ctx_destroy;
 
@@ -256,7 +251,6 @@ static VkResult pvr_srv_memctx_init(struct pvr_srv_winsys *srv_ws)
                                         NULL,
                                         NULL,
                                         NULL);
-      PVR_SRV_DBG("memctx: heap[%u] details -> %d name='%s'\n", i, result, heap_name);
       if (result != VK_SUCCESS)
          goto err_pvr_srv_int_ctx_destroy;
 
@@ -299,11 +293,6 @@ static VkResult pvr_srv_memctx_init(struct pvr_srv_winsys *srv_ws)
 #undef pvr_srv_heap_needs_init
 
    /* Check for and initialise required heaps. */
-   PVR_SRV_DBG("memctx: heaps general=%d pds=%d rgn=%d transfer=%d usc=%d "
-               "vis=%d pm_meta=%d\n",
-               general_heap_idx, pds_heap_idx, rgn_hdr_heap_idx,
-               transfer_3d_heap_idx, usc_heap_idx, vis_test_heap_idx,
-               pm_meta_heap_idx);
    if (general_heap_idx == -1 || pds_heap_idx == -1 ||
        transfer_3d_heap_idx == -1 || usc_heap_idx == -1 ||
        vis_test_heap_idx == -1) {
@@ -315,7 +304,6 @@ static VkResult pvr_srv_memctx_init(struct pvr_srv_winsys *srv_ws)
                               &srv_ws->general_heap,
                               general_heap_idx,
                               &general_heap_static_data_offsets);
-   PVR_SRV_DBG("memctx: general_heap_init -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_pvr_srv_int_ctx_destroy;
 
@@ -323,17 +311,6 @@ static VkResult pvr_srv_memctx_init(struct pvr_srv_winsys *srv_ws)
                               &srv_ws->pds_heap,
                               pds_heap_idx,
                               &pds_heap_static_data_offsets);
-   PVR_SRV_DBG("memctx: pds_heap_init -> %d\n", result);
-   if (getenv("PVR_DUMP_STREAM")) {
-      fprintf(stderr, "PVRDBG[heap]: pds base=0x%llx size=0x%llx\n",
-              (unsigned long long)srv_ws->pds_heap.base.base_addr.addr,
-              (unsigned long long)srv_ws->pds_heap.base.size);
-      fprintf(stderr, "PVRDBG[heap]: usc base=0x%llx size=0x%llx\n",
-              (unsigned long long)srv_ws->usc_heap.base.base_addr.addr,
-              (unsigned long long)srv_ws->usc_heap.base.size);
-      fprintf(stderr, "PVRDBG[heap]: general base=0x%llx\n",
-              (unsigned long long)srv_ws->general_heap.base.base_addr.addr);
-   }
    if (result != VK_SUCCESS)
       goto err_pvr_srv_heap_finish_general;
 
@@ -341,7 +318,6 @@ static VkResult pvr_srv_memctx_init(struct pvr_srv_winsys *srv_ws)
                               &srv_ws->transfer_3d_heap,
                               transfer_3d_heap_idx,
                               &no_static_data_offsets);
-   PVR_SRV_DBG("memctx: transfer_3d_heap_init -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_pvr_srv_heap_finish_pds;
 
@@ -349,7 +325,6 @@ static VkResult pvr_srv_memctx_init(struct pvr_srv_winsys *srv_ws)
                               &srv_ws->usc_heap,
                               usc_heap_idx,
                               &usc_heap_static_data_offsets);
-   PVR_SRV_DBG("memctx: usc_heap_init -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_pvr_srv_heap_finish_transfer_3d;
 
@@ -357,7 +332,6 @@ static VkResult pvr_srv_memctx_init(struct pvr_srv_winsys *srv_ws)
                               &srv_ws->vis_test_heap,
                               vis_test_heap_idx,
                               &no_static_data_offsets);
-   PVR_SRV_DBG("memctx: vis_test_heap_init -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_pvr_srv_heap_finish_usc;
 
@@ -367,7 +341,6 @@ static VkResult pvr_srv_memctx_init(struct pvr_srv_winsys *srv_ws)
                                  &srv_ws->pm_meta_heap,
                                  pm_meta_heap_idx,
                                  &no_static_data_offsets);
-      PVR_SRV_DBG("memctx: pm_meta_heap_init -> %d\n", result);
       if (result != VK_SUCCESS)
          goto err_pvr_srv_heap_finish_vis_test;
 
@@ -389,7 +362,6 @@ static VkResult pvr_srv_memctx_init(struct pvr_srv_winsys *srv_ws)
       srv_ws->rgn_hdr_heap_present = false;
    }
 
-   PVR_SRV_DBG("memctx: allocate_static_memory\n");
    result =
       pvr_winsys_helper_allocate_static_memory(&srv_ws->base,
                                                pvr_srv_heap_alloc_carveout,
@@ -399,16 +371,13 @@ static VkResult pvr_srv_memctx_init(struct pvr_srv_winsys *srv_ws)
                                                &srv_ws->general_vma,
                                                &srv_ws->pds_vma,
                                                &srv_ws->usc_vma);
-   PVR_SRV_DBG("memctx: allocate_static_memory -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_pvr_srv_heap_finish_rgn_hdr;
 
-   PVR_SRV_DBG("memctx: fill_static_memory\n");
    result = pvr_winsys_helper_fill_static_memory(&srv_ws->base,
                                                  srv_ws->general_vma,
                                                  srv_ws->pds_vma,
                                                  srv_ws->usc_vma);
-   PVR_SRV_DBG("memctx: fill_static_memory -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_pvr_srv_free_static_memory;
 
@@ -786,10 +755,8 @@ VkResult pvr_srv_winsys_create(const int render_fd,
    VkResult result;
    uint64_t bvnc;
 
-   PVR_SRV_DBG("winsys_create fd=%d\n", render_fd);
 
    if (!pvr_is_driver_compatible(render_fd)) {
-      PVR_SRV_DBG("driver incompatible\n");
       return VK_ERROR_INCOMPATIBLE_DRIVER;
    }
 
@@ -799,7 +766,6 @@ VkResult pvr_srv_winsys_create(const int render_fd,
     * directly, so skip INIT for this DDK.
     */
    result = pvr_srv_connection_create(render_fd, &bvnc);
-   PVR_SRV_DBG("connection_create -> %d bvnc=0x%llx\n", result, (unsigned long long)bvnc);
    if (result != VK_SUCCESS)
       goto err_out;
 
@@ -811,7 +777,6 @@ VkResult pvr_srv_winsys_create(const int render_fd,
    }
 
    int ret = pvr_device_info_init(&srv_ws->dev_info, bvnc);
-   PVR_SRV_DBG("device_info_init -> %d\n", ret);
    if (ret) {
       return vk_errorf(NULL,
                        VK_ERROR_INCOMPATIBLE_DRIVER,
@@ -846,12 +811,10 @@ VkResult pvr_srv_winsys_create(const int render_fd,
    srv_ws->base.features.supports_threaded_submit = false;
 
    result = pvr_srv_memctx_init(srv_ws);
-   PVR_SRV_DBG("memctx_init -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_vk_free_srv_ws;
 
    result = pvr_srv_sync_prim_block_init(srv_ws);
-   PVR_SRV_DBG("sync_prim_block_init -> %d\n", result);
    if (result != VK_SUCCESS)
       goto err_pvr_srv_memctx_finish;
 

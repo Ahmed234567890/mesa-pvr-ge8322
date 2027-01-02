@@ -121,9 +121,6 @@ static int pvr_srv_bridge_call(int fd,
 
    int ret = drmIoctl(fd, DRM_IOCTL_SRVKM_CMD, &cmd);
    if (unlikely(ret)) {
-      fprintf(stderr, "PVRDBG[bridge]: id=%u func=%u in=%u out=%u ioctl=%d errno=%d (%s)\n",
-              bridge_id, function_id, input_buffer_size, output_buffer_size,
-              ret, errno, strerror(errno));
       return ret;
    }
 
@@ -606,10 +603,6 @@ VkResult pvr_srv_int_ctx_create(int fd,
                            ret);
    }
 
-   fprintf(stderr, "PVRDBG[bridge]: ctx create handles 0x%llx 0x%llx line=%u\n",
-           (unsigned long long)ret.server_memctx,
-           (unsigned long long)ret.server_memctx_data,
-           ret.cpu_cache_line_size);
    *server_memctx_out = (void *)(uintptr_t)ret.server_memctx;
    *server_memctx_data_out = (void *)(uintptr_t)ret.server_memctx_data;
 
@@ -642,11 +635,6 @@ VkResult pvr_srv_int_reserve_addr(int fd,
                                 &ret,
                                 sizeof(ret));
    if (result || ret.error != PVR_SRV_OK) {
-      fprintf(stderr, "PVRDBG[bridge]: reserve range ioctl=%d err=%d "
-              "in=%zu out=%zu addr=0x%llx size=0x%llx heap=0x%llx\n",
-              result, ret.error, sizeof(cmd), sizeof(ret),
-              (unsigned long long)addr.addr, (unsigned long long)size,
-              (unsigned long long)(uintptr_t)server_heap);
       return vk_bridge_err(VK_ERROR_INITIALIZATION_FAILED,
                            "PVR_SRV_BRIDGE_MM_DEVMEMINTRESERVERANGE",
                            ret);
@@ -712,29 +700,12 @@ VkResult pvr_srv_int_reserve_addr2(int fd,
                                 &ret,
                                 sizeof(ret));
    if (result || ret.error != PVR_SRV_OK) {
-      fprintf(stderr,
-              "PVRDBG[bridge]: DevmemIntReserveRange2 result=%d err=%d "
-              "in=%zu out=%zu addr=0x%llx size=0x%llx flags=0x%llx "
-              "heap=0x%llx\n",
-              result, ret.error, sizeof(cmd), sizeof(ret),
-              (unsigned long long)addr.addr, (unsigned long long)size,
-              (unsigned long long)flags,
-              (unsigned long long)(uintptr_t)server_heap);
       return vk_bridge_err(VK_ERROR_INITIALIZATION_FAILED,
                            "PVR_SRV_BRIDGE_MM_DEVMEMINTRESERVERANGE2",
                            ret);
    }
 
    *reservation_out = (void *)(uintptr_t)ret.reservation;
-
-   fprintf(stderr,
-           "PVRDBG[bridge]: DevmemIntReserveRange2 OK res=0x%llx "
-           "addr=0x%llx size=0x%llx flags=0x%llx heap=0x%llx\n",
-           (unsigned long long)(uintptr_t)ret.reservation,
-           (unsigned long long)addr.addr, (unsigned long long)size,
-           (unsigned long long)flags,
-           (unsigned long long)(uintptr_t)server_heap);
-   fflush(stderr);
 
    return VK_SUCCESS;
 }
@@ -759,10 +730,6 @@ void pvr_srv_int_unreserve_addr2(int fd, void *reservation)
                                 &ret,
                                 sizeof(ret));
    if (result || ret.error != PVR_SRV_OK) {
-      fprintf(stderr,
-              "PVRDBG[bridge]: DevmemIntUnreserveRange2 result=%d err=%d "
-              "res=0x%llx\n",
-              result, ret.error, (unsigned long long)(uintptr_t)reservation);
       vk_bridge_err(VK_ERROR_UNKNOWN,
                     "PVR_SRV_BRIDGE_MM_DEVMEMINTUNRESERVERANGE2",
                     ret);
@@ -794,27 +761,12 @@ VkResult pvr_srv_int_map_pmr2(int fd,
                                 &ret,
                                 sizeof(ret));
    if (result || ret.error != PVR_SRV_OK) {
-      fprintf(stderr,
-              "PVRDBG[bridge]: DevmemIntMapPMR2 result=%d err=%d "
-              "in=%zu out=%zu heap=0x%llx pmr=0x%llx res=0x%llx\n",
-              result, ret.error, sizeof(cmd), sizeof(ret),
-              (unsigned long long)cmd.server_heap,
-              (unsigned long long)cmd.pmr,
-              (unsigned long long)cmd.reservation);
       return vk_bridge_err(VK_ERROR_MEMORY_MAP_FAILED,
                            "PVR_SRV_BRIDGE_MM_DEVMEMINTMAPPMR2",
                            ret);
    }
 
-   fprintf(stderr,
-            "PVRDBG[bridge]: DevmemIntMapPMR2 OK res=0x%llx "
-            "pmr=0x%llx heap=0x%llx\n",
-            (unsigned long long)(uintptr_t)reservation,
-            (unsigned long long)(uintptr_t)pmr,
-            (unsigned long long)(uintptr_t)server_heap);
-    fflush(stderr);
-
-    return VK_SUCCESS;
+   return VK_SUCCESS;
 }
 
 void pvr_srv_int_unmap_pmr2(int fd, void *reservation)
@@ -837,10 +789,6 @@ void pvr_srv_int_unmap_pmr2(int fd, void *reservation)
                                 &ret,
                                 sizeof(ret));
    if (result || ret.error != PVR_SRV_OK) {
-      fprintf(stderr,
-              "PVRDBG[bridge]: DevmemIntUnmapPMR2 result=%d err=%d "
-              "res=0x%llx\n",
-              result, ret.error, (unsigned long long)(uintptr_t)reservation);
       vk_bridge_err(VK_ERROR_UNKNOWN,
                     "PVR_SRV_BRIDGE_MM_DEVMEMINTUNMAPPMR2",
                     ret);
@@ -956,12 +904,6 @@ VkResult pvr_srv_int_map_pages(int fd,
                                 &ret,
                                 sizeof(ret));
    if (result || ret.error != PVR_SRV_OK) {
-      fprintf(stderr,
-              "PVRDBG[bridge]: DevmemXIntMapPages result=%d err=%d pages=%u phys=%u virt=%u flags=0x%llx pmr=0x%llx res=0x%llx\n",
-              result, ret.error, page_count, phys_page_offset,
-              virt_page_offset, (unsigned long long)flags,
-              (unsigned long long)cmd.pmr,
-              (unsigned long long)cmd.reservation);
       return vk_bridge_err(VK_ERROR_MEMORY_MAP_FAILED,
                            "PVR_SRV_BRIDGE_MM_DEVMEMINTMAPPAGES",
                            ret);
@@ -1504,30 +1446,6 @@ pvr_srv_rgx_create_hwrt_dataset(int fd,
 
    int result;
 
-   fprintf(stderr,
-           "PVRDBG[bridge]: create_hwrt2 in=%zu out=%zu "
-           "res=0x%llx free_lists=%p[%llx,%llx] out_array=%p "
-           "msc=0x%llx/0x%llx mlist=0x%llx rtc=0x%llx "
-           "rgn=0x%llx tail=0x%llx vheap=0x%llx max_rts=%u "
-           "mtile_sz=%u stride=%u ppp=0x%x rgn_sz=%u te_aa=0x%x "
-           "te_mtile=0x%x/0x%x te_screen=0x%x tpc=%u/%u\n",
-           sizeof(cmd), sizeof(ret),
-           (unsigned long long)(uintptr_t)hwrt_reservation,
-           (const void *)free_lists,
-           (unsigned long long)free_lists[0],
-           (unsigned long long)free_lists[1], (void *)hwrt_dataset_out,
-           (unsigned long long)cmd.flipped_multi_sample_ctl,
-           (unsigned long long)cmd.multi_sample_ctl,
-           (unsigned long long)cmd.pm_mlist_dev_addrs,
-           (unsigned long long)cmd.rtc_dev_addrs,
-           (unsigned long long)cmd.rgn_header_dev_addrs,
-           (unsigned long long)cmd.tail_ptrs_dev_addrs,
-           (unsigned long long)cmd.vheap_table_dev_adds, cmd.max_rts,
-           cmd.isp_mtile_size, cmd.mtile_stride, cmd.ppp_screen,
-           cmd.rgn_header_size, cmd.te_aa, cmd.te_mtile1, cmd.te_mtile2,
-           cmd.te_screen, cmd.tpc_size, cmd.tpc_stride);
-   fflush(stderr);
-
    result = pvr_srv_bridge_call(fd,
                                 PVR_SRV_BRIDGE_RGXTA3D,
                                 PVR_SRV_BRIDGE_RGXTA3D_RGXCREATEHWRTDATASET2,
@@ -1614,11 +1532,6 @@ VkResult pvr_srv_rgx_create_free_list(int fd,
                                 &ret,
                                 sizeof(ret));
    if (result || ret.error != PVR_SRV_OK) {
-      fprintf(stderr,
-              "PVRDBG[bridge]: RGXCreateFreeList result=%d err=%d pages=%u/%u/%u/%u check=%d\n",
-              result, ret.error, max_free_list_pages, init_free_list_pages,
-              grow_free_list_pages, grow_param_threshold,
-              (int)free_list_check);
       return vk_bridge_err(VK_ERROR_INITIALIZATION_FAILED,
                            "PVR_SRV_BRIDGE_RGXTA3D_RGXCREATEFREELIST",
                            ret);
@@ -1665,14 +1578,6 @@ VkResult pvr_srv_rgx_create_free_list2(int fd,
                                 &ret,
                                 sizeof(ret));
    if (result || ret.error != PVR_SRV_OK) {
-      fprintf(stderr,
-              "PVRDBG[bridge]: RGXCreateFreeList2 result=%d err=%d "
-              "in=%zu out=%zu pages=%u/%u/%u/%u check=%d res=0x%llx\n",
-              result, ret.error, sizeof(cmd), sizeof(ret),
-              max_free_list_pages, init_free_list_pages,
-              grow_free_list_pages, grow_param_threshold,
-              (int)free_list_check,
-              (unsigned long long)(uintptr_t)free_list_reservation);
       return vk_bridge_err(VK_ERROR_INITIALIZATION_FAILED,
                            "PVR_SRV_BRIDGE_RGXTA3D_RGXCREATEFREELIST2",
                            ret);
@@ -1764,15 +1669,6 @@ pvr_srv_rgx_create_render_context(int fd,
                                 sizeof(cmd),
                                 &ret,
                                 sizeof(ret));
-   fprintf(stderr, "PVRDBG[bridge]: create_render_context result=%d err=%d "
-           "in=%zu out=%zu ctx_flags=0x%x prio=%u ccb=0x%x "
-           "reset_size=%u static_size=%u stack_depth=%u "
-           "robust=0x%llx vdm=0x%llx\n",
-           result, ret.error, sizeof(cmd), sizeof(ret), cmd.context_flags,
-           cmd.priority, cmd.packed_ccb_size, cmd.reset_framework_cmd_size,
-           cmd.static_render_context_state_size, cmd.call_stack_depth,
-           (unsigned long long)cmd.robustness_address,
-           (unsigned long long)cmd.vdm_callstack_addr);
    if (result || ret.error != PVR_SRV_OK) {
       return vk_bridge_err(VK_ERROR_INITIALIZATION_FAILED,
                            "PVR_SRV_BRIDGE_RGXTA3D_RGXCREATERENDERCONTEXT",
@@ -1810,20 +1706,6 @@ void pvr_srv_rgx_destroy_render_context(int fd, uint64_t render_context)
    }
 }
 
-/* Hexdump of a firmware command stream, gated by PVR_DUMP_STREAM. */
-static void pvr_dump_stream(const char *tag, const uint8_t *p, uint32_t n)
-{
-   if (!getenv("PVR_DUMP_STREAM") || !p || !n)
-      return;
-
-   fprintf(stderr, "PVRSTREAM[%s] %u bytes:\n", tag, n);
-   for (uint32_t i = 0; i < n; i += 16) {
-      fprintf(stderr, "%04x:", i);
-      for (uint32_t j = i; j < i + 16 && j < n; j++)
-         fprintf(stderr, " %02x", p[j]);
-      fprintf(stderr, "\n");
-   }
-}
 
 VkResult pvr_srv_rgx_kick_render2(int fd,
                                   void *render_ctx,
@@ -1940,9 +1822,6 @@ VkResult pvr_srv_rgx_kick_render2(int fd,
    };
 
    int result;
-
-   pvr_dump_stream("TA", cmd_geom, cmd_geom_size);
-   pvr_dump_stream("3D", cmd_frag, cmd_frag_size);
 
    result = pvr_srv_bridge_call(fd,
                                 PVR_SRV_BRIDGE_RGXTA3D,

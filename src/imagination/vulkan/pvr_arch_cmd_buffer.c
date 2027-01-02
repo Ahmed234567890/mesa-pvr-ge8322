@@ -444,22 +444,6 @@ pvr_cmd_buffer_emit_ppp_state(const struct pvr_cmd_buffer *const cmd_buffer,
       ppp_size = rstate->ppp_state_size;
    }
 
-   /* GE8322 bring-up: empty PPP state (word count 0, still a valid block). */
-   if (getenv("PVR_PPP_SIZE_ZERO"))
-      ppp_size = 0;
-
-   /* GE8322 bring-up: dump the PPP state the TA will consume. */
-   if (getenv("PVR_DUMP_PPP") && ppp_bo) {
-      const uint32_t *words = pvr_bo_suballoc_get_map_addr(ppp_bo);
-
-      fprintf(stderr,
-              "PPPDUMP: %u words @ gpu 0x%llx\n",
-              ppp_size,
-              (unsigned long long)ppp_addr.addr);
-      for (uint32_t i = 0; i < ppp_size && i < 64; i++)
-         fprintf(stderr, "PPP[%02x] = %08x\n", i, words[i]);
-   }
-
    pvr_csb_set_relocation_mark(csb);
 
    pvr_csb_emit (csb, VDMCTRL_PPP_STATE0, state0) {
@@ -2500,21 +2484,6 @@ VkResult pvr_arch_cmd_buffer_end_sub_cmd(struct pvr_cmd_buffer *cmd_buffer)
     */
    if (!sub_cmd)
       return VK_SUCCESS;
-
-   if (getenv("PVR_DUMP_STREAM") && sub_cmd->type == PVR_SUB_CMD_TYPE_GRAPHICS) {
-      struct pvr_csb *csb = &sub_cmd->gfx.control_stream;
-      if (csb->start && csb->next) {
-         const uint8_t *st = csb->start;
-         const uint32_t n = (uint32_t)((const uint8_t *)csb->next - st);
-         fprintf(stderr, "PVRSTREAM[VDM] %u bytes (owned=%d):\n", n, sub_cmd->owned);
-         for (uint32_t i = 0; i < n; i += 16) {
-            fprintf(stderr, "%04x:", i);
-            for (uint32_t j = i; j < i + 16 && j < n; j++)
-               fprintf(stderr, " %02x", st[j]);
-            fprintf(stderr, "\n");
-         }
-      }
-   }
 
    if (!sub_cmd->owned) {
       state->current_sub_cmd = NULL;
@@ -5865,11 +5834,6 @@ static VkResult pvr_setup_descriptor_mappings(
          assert(descriptor_set);
 
          desc_set_addr = descriptor_set->dev_addr;
-         if (getenv("PVR_DUMP_STREAM"))
-            fprintf(stderr,
-                    "PVRDBG[descset]: set=%u addr=0x%llx const_off=%u\n",
-                    desc_set, (unsigned long long)desc_set_addr.addr,
-                    desc_set_entry->const_offset);
          PVR_WRITE(qword_buffer,
                    desc_set_addr.addr,
                    desc_set_entry->const_offset,
@@ -8241,25 +8205,16 @@ static VkResult pvr_emit_ppp_state(struct pvr_cmd_buffer *const cmd_buffer,
 
    pvr_csb_set_relocation_mark(control_stream);
 
-   /* TEMP: bisect the TA stall - emit a PPP-free stream on demand. */
-   if (getenv("PVR_SKIP_PPP"))
-      goto skip_ppp;
-
    /* Write the VDM state update into the VDM control stream. */
    pvr_csb_emit (control_stream, VDMCTRL_PPP_STATE0, state0) {
       state0.word_count = ppp_state_words_count;
       state0.addrmsb = pvr_bo->dev_addr;
-      if (getenv("PVR_MARK_PPP_ADDR"))
-         state0.addrmsb = PVR_DEV_ADDR(0);
    }
 
    pvr_csb_emit (control_stream, VDMCTRL_PPP_STATE1, state1) {
       state1.addrlsb = pvr_bo->dev_addr;
-      if (getenv("PVR_MARK_PPP_ADDR"))
-         state1.addrlsb = PVR_DEV_ADDR(0x55555000);
    }
 
-skip_ppp:
    pvr_csb_clear_relocation_mark(control_stream);
 
    if (emit_dbsc && cmd_buffer->vk.level == VK_COMMAND_BUFFER_LEVEL_SECONDARY) {
