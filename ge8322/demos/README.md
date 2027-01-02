@@ -16,8 +16,6 @@ claim.
   `cube.frag.spv`).
 - `vk_tri_fb.c` - simpler triangle fb-blit demo (linear RGBA8 render target,
   host-visible). Useful for bring-up/sanity checks.
-- `test_2frames.c` - tiny 2-frame (or N-frame) draw+submit+wait reproducer used
-  to debug the multi-frame ghost-fence / `DEVICE_LOST` issue.
 - `run-vkcube-onscreen.sh` - convenience wrapper that sets the Mesa PVR env and
   runs `vkcube_fb`.
 
@@ -34,9 +32,6 @@ cc -O2 -o vkcube_fb vkcube_fb.c -lvulkan -lm
 
 # vk_tri_fb (needs tri.vert.spv / tri.frag.spv available)
 cc -O2 -o vk_tri_fb vk_tri_fb.c -lvulkan -lm
-
-# test_2frames
-cc -O2 -o test_2frames test_2frames.c -lvulkan
 ```
 
 Shader lookup is configurable (see source): `vkcube_fb` checks `CUBE_VERT` /
@@ -58,7 +53,6 @@ export PVR_FORCE_SPM_FLAG=1
 # or directly
 ./vkcube_fb 480 480 300
 ./vk_tri_fb 480 480 30
-./test_2frames 2
 ```
 
 `vkcube_fb` / `vk_tri_fb` blit to `FB_DEV` (default `/dev/fb0`). The render size
