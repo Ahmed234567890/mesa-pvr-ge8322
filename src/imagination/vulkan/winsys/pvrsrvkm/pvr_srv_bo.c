@@ -602,14 +602,17 @@ VkResult pvr_srv_winsys_vma_map(struct pvr_winsys_vma *vma,
          return vk_error(NULL, VK_ERROR_MEMORY_MAP_FAILED);
       }
 
-      /* Map the requested pages */
+      /* Map the requested pages into the reservation. The reservation was
+       * allocated for this binding's virtual size, so the virtual page offset
+       * within the reservation is always 0 (sub-page offset is handled via
+       * dev_addr_out). phys_page_offset selects the starting page in the PMR.
+       */
       result = pvr_srv_int_map_pages(srv_ws->base.render_fd,
                                      srv_vma->reservation,
                                      srv_bo->pmr,
                                      phys_page_count,
                                      phys_page_offset,
-                                     (uint32_t)((offset - virt_offset) >>
-                                                srv_ws->base.log2_page_size),
+                                     0,
                                      srv_flags);
    }
 
@@ -646,13 +649,12 @@ void pvr_srv_winsys_vma_unmap(struct pvr_winsys_vma *vma)
       /* Unmap the requested pmr */
       pvr_srv_int_unmap_pmr(srv_ws->base.render_fd, srv_vma->mapping);
    } else {
-      /* Unmap requested pages */
+      /* Unmap requested pages from the reservation (virtual offset within
+       * the reservation is 0; see vma_map).
+       */
       pvr_srv_int_unmap_pages(srv_ws->base.render_fd,
                               srv_vma->reservation,
-                              (uint32_t)((vma->bo_offset -
-                                          (vma->bo_offset &
-                                           (srv_ws->base.page_size - 1))) >>
-                                         srv_ws->base.log2_page_size),
+                              0,
                               vma->mapped_size >> srv_ws->base.log2_page_size);
    }
 
