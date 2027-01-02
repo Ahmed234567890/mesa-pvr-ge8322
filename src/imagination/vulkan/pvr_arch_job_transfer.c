@@ -1238,6 +1238,13 @@ static VkResult pvr_pbe_setup_emit(const struct pvr_transfer_cmd *transfer_cmd,
       reg.addr = PVR_DEV_ADDR(pds_upload.code_offset);
    }
 
+   /* GE8322 (BXS-4-64): the firmware expects bit 0 set in
+    * event_pixel_pds_code (render path uses 0x201 for the static EOT at
+    * 0x200). Transfer uploads its own EOT PDS code; keep that address and
+    * set bit 0 so the GE8322 pixel-event dispatcher accepts it.
+    */
+   regs->event_pixel_pds_code |= 1U;
+
    return VK_SUCCESS;
 }
 
